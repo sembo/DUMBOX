@@ -1,0 +1,72 @@
+/* Design tokens. The visual design is still open: change these first. */
+:root {
+  --bg: #111;
+  --panel: #1c1c1c;
+  --panel-base: #242424;
+  --text: #e8e8e8;
+  --text-dim: #8a8a8a;
+  --btn: #2c2c2c;
+  --btn-active: #3a3a3a;
+  --accent: #e8e8e8;
+  --led: #ffb020;
+  --led-off: #333;
+  --rec: #ff3b30;
+  --wave: #e8e8e8;
+  --wave-dim: #444;
+  --wave-bg: #111;
+  --handle: #ffb020;
+  --backdrop: rgb(0 0 0 / 0.6);
+
+  --gap: 8px;
+  --radius: 10px;
+  --btn-height: 52px;
+  --led-size: 10px;
+  --wave-height: 140px;
+  --max-width: 560px;
+
+  color-scheme: dark;
+  font-family: -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif;
+  color: var(--text);
+  background: var(--bg);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  /* Performance surface: no text selection, callouts or double-tap zoom. */
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  overscroll-behavior: none;
+}
+
+button {
+  font: inherit;
+  cursor: pointer;
+}
+
+.btn {
+  height: var(--btn-height);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--btn);
+  color: var(--text);
+  border: none;
+  border-radius: var(--radius);
+  padding: 0;
+}
+.btn:active,
+.btn.active {
+  background: var(--btn-active);
+}
+.btn:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
