@@ -33,9 +33,6 @@
         INPUT
       </button>
       <span class="spacer"></span>
-      <button class="btn icon" aria-label="Add track" disabled={!studio.hasBase} onclick={() => studio.addTrack()}>
-        <Icon name="add" />
-      </button>
       <button class="btn icon" class:active={showSettings} aria-label="Settings" onclick={() => (showSettings = !showSettings)}>
         <Icon name="more" />
       </button>
@@ -63,6 +60,12 @@
       {#each studio.tracks as track (track.id)}
         <TrackPanel {track} />
       {/each}
+      <!-- The space the next track will take. Appears once there is a base to build on. -->
+      {#if studio.hasBase}
+        <button class="next" aria-label="Add track" onclick={() => studio.addTrack()}>
+          <Icon name="add" />
+        </button>
+      {/if}
     </div>
   </main>
 
@@ -155,6 +158,21 @@
     justify-content: flex-start;
     gap: var(--gap);
     overflow-y: auto;
+  }
+  .next {
+    flex-shrink: 0;
+    height: calc(var(--panel-height) / 2);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--panel-next);
+    color: var(--text-dim);
+    border: none;
+    border-radius: var(--radius);
+    padding: 0;
+  }
+  .next:active {
+    background: var(--btn);
   }
   .error {
     position: fixed;

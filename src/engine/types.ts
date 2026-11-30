@@ -5,8 +5,10 @@ export type TrackId = string
 
 export const BASE_ID: TrackId = 'base'
 
-/** Effect parameters. Every value is normalized 0..1 so the UI and a future native port stay simple. */
+/** Effect parameters. Every knob is normalized 0..1 so the UI and a future native port stay simple. */
 export interface FxParams {
+  /** Play the trimmed sample backwards. */
+  reverse: boolean
   /** Varispeed pitch: changes pitch and length together. 0.5 = original, 0..1 = -24..+24 semitones. */
   pitch: number
   /** Sample-rate reduction (sample & hold). 0 = off. */
@@ -25,7 +27,10 @@ export interface FxParams {
   level: number
 }
 
-export const DEFAULT_FX: FxParams = { pitch: 0.5, rate: 0, crush: 0, drive: 0, fold: 0, filter: 0.5, reso: 0, level: 0.5 }
+/** The effects that are continuous knobs. */
+export type FxKnob = Exclude<keyof FxParams, 'reverse'>
+
+export const DEFAULT_FX: FxParams = { reverse: false, pitch: 0.5, rate: 0, crush: 0, drive: 0, fold: 0, filter: 0.5, reso: 0, level: 0.5 }
 
 /** A recorded sample plus its non-destructive edits. The raw recording is never modified. */
 export interface SampleData {

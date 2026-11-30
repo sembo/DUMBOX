@@ -1,13 +1,13 @@
 <script lang="ts">
   import { studio, type Track } from '../app/studio.svelte'
   import { filterSetting, pitchRatio, pitchSemitones } from '../engine/dsp/effects'
-  import { BASE_ID, type FxParams } from '../engine/types'
+  import { BASE_ID, type FxKnob, type FxParams } from '../engine/types'
   import Icon from './Icon.svelte'
   import Waveform from './Waveform.svelte'
 
   let { track }: { track: Track } = $props()
 
-  const FX: { key: keyof FxParams; label: string }[] = [
+  const FX: { key: FxKnob; label: string }[] = [
     { key: 'pitch', label: 'PITCH' },
     { key: 'rate', label: 'RATE' },
     { key: 'crush', label: 'BITS' },
@@ -19,7 +19,7 @@
   ]
 
   /** Readout for the knobs whose center position has a meaning. */
-  function readout(key: keyof FxParams, fx: FxParams): string {
+  function readout(key: FxKnob, fx: FxParams): string {
     if (key === 'pitch') {
       const st = pitchSemitones(fx)
       return `${st > 0 ? '+' : ''}${st} st`
@@ -57,7 +57,7 @@
       trimStart={sample.trimStart}
       trimEnd={sample.trimEnd}
       {minFrames}
-      progress={studio.position}
+      progress={studio.position !== null && sample.fx.reverse ? 1 - studio.position : studio.position}
       onchange={(s, e) => studio.setTrim(track.id, s, e)}
     />
 
@@ -66,6 +66,17 @@
     </button>
 
     <div class="fx">
+      <div class="row">
+        <span>REVERSE</span>
+        <button
+          class="btn toggle"
+          class:on={sample.fx.reverse}
+          aria-pressed={sample.fx.reverse}
+          onclick={() => studio.setReverse(track.id, !sample.fx.reverse)}
+        >
+          {sample.fx.reverse ? 'ON' : 'OFF'}
+        </button>
+      </div>
       {#each FX as f (f.key)}
         <label>
           <span>{f.label}</span>
@@ -139,7 +150,8 @@
     flex-direction: column;
     gap: 6px;
   }
-  label {
+  label,
+  .row {
     display: grid;
     grid-template-columns: 56px 1fr 56px;
     gap: var(--gap);
@@ -147,6 +159,18 @@
     font-size: 11px;
     letter-spacing: 0.12em;
     color: var(--text-dim);
+  }
+  .toggle {
+    justify-self: start;
+    width: 72px;
+    height: 32px;
+    font-size: 11px;
+    letter-spacing: 0.12em;
+    color: var(--text-dim);
+  }
+  .toggle.on {
+    background: var(--accent);
+    color: var(--bg);
   }
   .value {
     text-align: right;

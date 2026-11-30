@@ -13,6 +13,17 @@ function setAudioSession(type: AudioSessionType) {
   if (session) session.type = type
 }
 
+/**
+ * Record the microphone signal as it is: all of the browser's voice processing off.
+ * These are requests, so what the browser actually applied is checked after opening the mic.
+ */
+const RAW_AUDIO = {
+  echoCancellation: false,
+  noiseSuppression: false,
+  autoGainControl: false,
+  voiceIsolation: false,
+}
+
 export class AudioEngine {
   readonly sampleRate: number
   /** Extra latency compensation set by the player, in ms (touch input delay etc.). */
@@ -24,6 +35,8 @@ export class AudioEngine {
   private recordDone: (() => void) | null = null
   /** Name of the microphone used by the latest recording. */
   inputName = ''
+  /** Voice processing the browser left on during the latest recording, despite RAW_AUDIO. */
+  inputProcessing: string[] = []
 
   private constructor(
     private readonly ctx: AudioContext,
@@ -162,11 +175,12 @@ export class AudioEngine {
   async startRecording(): Promise<void> {
     if (this.stream) return
     setAudioSession('play-and-record')
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
-    })
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: RAW_AUDIO })
     this.stream = stream
-    this.inputName = stream.getAudioTracks()[0]?.label || 'unknown input'
+    const track = stream.getAudioTracks()[0]
+    this.inputName = track?.label || 'unknown input'
+    const applied = (track?.getSettings() ?? {}) as Record<string, unknown>
+    this.inputProcessing = Object.keys(RAW_AUDIO).filter((key) => applied[key])
     this.micSource = this.ctx.createMediaStreamSource(stream)
     this.micSource.connect(this.recorder)
     this.chunks = []

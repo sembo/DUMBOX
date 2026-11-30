@@ -3,6 +3,7 @@
   --bg: #111;
   --panel: #1c1c1c;
   --panel-base: #242424;
+  --panel-next: rgb(255 255 255 / 0.05);
   --text: #e8e8e8;
   --text-dim: #8a8a8a;
   --btn: #2c2c2c;
@@ -22,6 +23,7 @@
   --gap: 8px;
   --radius: 10px;
   --btn-height: 52px;
+  --panel-height: calc(var(--btn-height) + 38px);
   --led-size: 10px;
   --wave-height: 140px;
   --max-width: 560px;

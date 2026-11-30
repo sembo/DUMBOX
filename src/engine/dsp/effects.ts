@@ -8,7 +8,9 @@ const EDGE_FADE_FRAMES = 32
 export function renderSample(s: SampleData): Float32Array {
   const start = clampInt(s.trimStart, 0, s.raw.length)
   const end = clampInt(s.trimEnd, start, s.raw.length)
-  const out = resample(s.raw.slice(start, end), pitchRatio(s.fx))
+  const trimmed = s.raw.slice(start, end)
+  if (s.fx.reverse) trimmed.reverse()
+  const out = resample(trimmed, pitchRatio(s.fx))
   applyFx(out, s.fx, s.sampleRate)
   fadeEdges(out, EDGE_FADE_FRAMES)
   return out

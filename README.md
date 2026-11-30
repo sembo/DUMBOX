@@ -22,7 +22,10 @@ Keys act on the selected track (the one last touched).
 
 The base editor keeps the loop playing. Space (or its play button) restarts the loop from the
 head; pressing it again before the first pass reaches the end sets the loop end at that point.
-Drag the end handle to lengthen the loop again.
+Drag the end handle to lengthen the loop again. With REVERSE on, the loop starts at the right
+side of the waveform, so a tap moves the left (start) handle instead.
+
+Reversing the base flips its audio but keeps every hit at the same time in the loop.
 
 ## Develop
 
@@ -41,5 +44,6 @@ Microphone access needs HTTPS (or localhost), so test on iPhone from the deploye
   - `worklets/` — audio-thread code: sequencer and recorder
   - `AudioEngine.ts` — main-thread facade
 - `src/app/studio.svelte.ts` — app state and actions; the only place that talks to the engine
+- `src/app/keyboard.ts` — key bindings
 - `src/ui/` — Svelte components
 - `src/app.css` — design tokens (colors, sizes)

@@ -2,7 +2,7 @@
 
 import { AudioEngine } from '../engine/AudioEngine'
 import { pitchRatio, renderSample } from '../engine/dsp/effects'
-import { BASE_ID, DEFAULT_FX, type EngineEvent, type FxParams, type SampleData, type TrackId } from '../engine/types'
+import { BASE_ID, DEFAULT_FX, type EngineEvent, type FxKnob, type SampleData, type TrackId } from '../engine/types'
 
 export interface Track {
   id: TrackId
@@ -11,6 +11,7 @@ export interface Track {
   /**
    * Hit positions in frames of the base's raw recording (not of the trimmed loop),
    * so trimming or pitching the base keeps every hit locked to the same moment in the base audio.
+   * Reversing the base instead keeps the pattern's timing (see setReverse).
    * Hits outside the current trim are kept and come back if the trim is widened.
    */
   hits: number[]
@@ -86,13 +87,15 @@ class Studio {
     } else if (ev.type === 'loopEnd') {
       const s = this.base.sample
       if (!s) return
-      const end = Math.round(s.trimStart + ev.frames * pitchRatio(s.fx))
-      this.setTrim(BASE_ID, s.trimStart, Math.min(end, s.trimEnd))
+      const length = Math.round(ev.frames * pitchRatio(s.fx))
+      // A reversed loop starts at the trim end, so ending it earlier moves the trim start.
+      if (s.fx.reverse) this.setTrim(BASE_ID, Math.max(s.trimEnd - length, s.trimStart), s.trimEnd)
+      else this.setTrim(BASE_ID, s.trimStart, Math.min(s.trimStart + length, s.trimEnd))
     } else if (ev.type === 'hits') {
       const t = this.find(ev.id)
       if (!t) return
       // The engine only knows the hits inside the loop, in loop frames.
-      const { start, end, ratio } = this.baseRange()
+      const { start, end } = this.baseRange()
       const outside: number[] = []
       // Reuse the stored value for hits the engine already had, so conversions never accumulate error.
       const known = new Map<number, number>()
@@ -100,20 +103,28 @@ class Studio {
         if (h < start || h >= end) outside.push(h)
         else known.set(this.toLoop(h), h)
       }
-      t.hits = [...outside, ...ev.hits.map((l) => known.get(l) ?? start + l * ratio)]
+      t.hits = [...outside, ...ev.hits.map((l) => known.get(l) ?? this.toRaw(l))]
     }
   }
 
-  /** The part of the base's raw recording that currently forms the loop, and its playback speed. */
-  private baseRange(): { start: number; end: number; ratio: number } {
+  /** The part of the base's raw recording that currently forms the loop, and how it is played. */
+  private baseRange(): { start: number; end: number; ratio: number; reverse: boolean } {
     const s = this.base.sample
-    return s ? { start: s.trimStart, end: s.trimEnd, ratio: pitchRatio(s.fx) } : { start: 0, end: 0, ratio: 1 }
+    return s
+      ? { start: s.trimStart, end: s.trimEnd, ratio: pitchRatio(s.fx), reverse: s.fx.reverse }
+      : { start: 0, end: 0, ratio: 1, reverse: false }
   }
 
   /** Raw base frame → loop frame. */
   private toLoop(hit: number): number {
-    const { start, ratio } = this.baseRange()
-    return Math.round((hit - start) / ratio)
+    const { start, end, ratio, reverse } = this.baseRange()
+    return Math.round((reverse ? end - 1 - hit : hit - start) / ratio)
+  }
+
+  /** Loop frame → raw base frame. */
+  private toRaw(frame: number): number {
+    const { start, end, ratio, reverse } = this.baseRange()
+    return reverse ? end - 1 - frame * ratio : start + frame * ratio
   }
 
   /** Convert a track's hits to loop frames for the engine, dropping those outside the trim. */
@@ -232,8 +243,11 @@ class Studio {
     if (this.recordingId === id) {
       this.recordingId = null
       const raw = await engine.stopRecording()
-      if (!t) return
-      const problem = recordingProblem(raw, engine.sampleRate)
+      // The track may have been removed while its recording was being stopped.
+      if (!t || !this.find(id)) return
+      const problem =
+        recordingProblem(raw, engine.sampleRate) ??
+        (engine.inputProcessing.length ? `Browser processing still on: ${engine.inputProcessing.join(', ')}` : null)
       if (problem) this.error = `${problem} — input: ${engine.inputName} / audio: ${engine.state}`
       if (raw.length < MIN_RECORDING_SEC * engine.sampleRate) return
       t.sample = {
@@ -294,7 +308,23 @@ class Studio {
     this.schedulePush(id)
   }
 
-  setFx(id: TrackId, key: keyof FxParams, value: number) {
+  setReverse(id: TrackId, reverse: boolean) {
+    const t = this.find(id)
+    if (!t?.sample || t.sample.fx.reverse === reverse) return
+    if (id === BASE_ID) {
+      // Mirror the hits inside the loop so each keeps its place in time while the audio under it flips.
+      const { start, end } = this.baseRange()
+      for (const other of this.tracks) {
+        other.hits = other.hits.map((h) =>
+          h >= start && h < end ? Math.max(start, start + end - 1 - h) : h,
+        )
+      }
+    }
+    t.sample.fx.reverse = reverse
+    this.schedulePush(id)
+  }
+
+  setFx(id: TrackId, key: FxKnob, value: number) {
     const t = this.find(id)
     if (!t?.sample) return
     t.sample.fx[key] = value

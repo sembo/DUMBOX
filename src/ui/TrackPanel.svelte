@@ -11,6 +11,11 @@
   const hasSample = $derived(track.sample !== null)
   const selected = $derived(studio.selectedId === track.id)
 
+  // Touching anything in the panel selects the track, except the button that removes it.
+  function panelDown(e: PointerEvent) {
+    if (!(e.target as Element).closest('.remove')) studio.select(track.id)
+  }
+
   // Pointer-down (not click) so the hit lands the moment the finger touches.
   function hitDown(e: PointerEvent) {
     e.preventDefault()
@@ -27,17 +32,21 @@
   }
 </script>
 
-<!-- Touching anything in the panel selects the track. -->
 <section
   class="panel"
   class:base={isBase}
   class:selected
   aria-current={selected}
-  onpointerdowncapture={() => studio.select(track.id)}
+  onpointerdowncapture={panelDown}
 >
   <header>
     <Led count={studio.flashes[track.id] ?? 0} on={recording} color={recording ? 'var(--rec)' : 'var(--led)'} />
     <span class="name">{track.name}</span>
+    {#if !isBase}
+      <button class="remove" aria-label="Remove {track.name}" onclick={() => studio.removeTrack(track.id)}>
+        <Icon name="close" size={14} />
+      </button>
+    {/if}
   </header>
 
   <div class="buttons">
@@ -108,6 +117,24 @@
     font-size: 12px;
     letter-spacing: 0.12em;
     color: var(--text-dim);
+  }
+  .remove {
+    width: 32px;
+    height: 28px;
+    /* Larger touch area than the header, without making the panel taller. */
+    margin: -7px -6px -7px auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: none;
+    border: none;
+    border-radius: var(--radius);
+    padding: 0;
+    color: var(--text-dim);
+  }
+  .remove:active {
+    background: var(--btn-active);
+    color: var(--text);
   }
   .buttons {
     display: flex;
