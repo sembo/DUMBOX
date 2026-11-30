@@ -1,7 +1,7 @@
 // App state and actions. Components read state from here and call its methods; only this file talks to the engine.
 
 import { AudioEngine } from '../engine/AudioEngine'
-import { renderSample } from '../engine/dsp/effects'
+import { pitchRatio, renderSample } from '../engine/dsp/effects'
 import { BASE_ID, DEFAULT_FX, type EngineEvent, type FxParams, type SampleData, type TrackId } from '../engine/types'
 
 export interface Track {
@@ -10,7 +10,7 @@ export interface Track {
   sample: SampleData | null
   /**
    * Hit positions in frames of the base's raw recording (not of the trimmed loop),
-   * so trimming the base keeps every hit locked to the same moment in the base audio.
+   * so trimming or pitching the base keeps every hit locked to the same moment in the base audio.
    * Hits outside the current trim are kept and come back if the trim is widened.
    */
   hits: number[]
@@ -26,14 +26,25 @@ class Studio {
   starting = $state(false)
   tracks = $state<Track[]>([newTrack(BASE_ID, 'BASE')])
   playing = $state(false)
+  /** Input mode: hits are placed on the loop only while this is on. Off = practice. */
+  inputOn = $state(false)
   recordingId = $state<TrackId | null>(null)
   editingId = $state<TrackId | null>(null)
+  /** The track last operated on; keyboard controls act on it. */
+  selectedId = $state<TrackId>(BASE_ID)
+  /** Hit / Delete buttons currently held, by key or pointer. */
+  pressed = $state<Record<TrackId, boolean>>({})
+  deleting = $state<Record<TrackId, boolean>>({})
+  /** Playback position of the sound in the editor, 0..1 through its trimmed range. */
+  position = $state<number | null>(null)
   /** Increments each time a track sounds; the LED watches it. */
   flashes = $state<Record<TrackId, number>>({})
   latencyOffsetMs = $state(0)
   error = $state<string | null>(null)
 
   private nextNumber = 1
+  /** The base editor started the loop, so closing it stops the loop again. */
+  private stopAfterEditor = false
   private pendingPush = new Set<TrackId>()
   private pushFrame = 0
 
@@ -62,32 +73,53 @@ class Studio {
   }
 
   private onEngineEvent(ev: EngineEvent) {
+    // Show things when the sound reaches the ear, not when the engine schedules it.
+    const delay = this.engine?.outputLatencyMs ?? 0
     if (ev.type === 'fired') {
-      // Light the LED when the sound reaches the ear, not when the engine schedules it.
-      const delay = this.engine?.outputLatencyMs ?? 0
       setTimeout(() => {
         this.flashes[ev.id] = (this.flashes[ev.id] ?? 0) + 1
       }, delay)
+    } else if (ev.type === 'position') {
+      setTimeout(() => {
+        if (this.editingId === ev.id) this.position = ev.progress
+      }, delay)
+    } else if (ev.type === 'loopEnd') {
+      const s = this.base.sample
+      if (!s) return
+      const end = Math.round(s.trimStart + ev.frames * pitchRatio(s.fx))
+      this.setTrim(BASE_ID, s.trimStart, Math.min(end, s.trimEnd))
     } else if (ev.type === 'hits') {
       const t = this.find(ev.id)
       if (!t) return
       // The engine only knows the hits inside the loop, in loop frames.
-      const { start, end } = this.baseRange()
-      const outside = t.hits.filter((h) => h < start || h >= end)
-      t.hits = [...outside, ...ev.hits.map((h) => h + start)]
+      const { start, end, ratio } = this.baseRange()
+      const outside: number[] = []
+      // Reuse the stored value for hits the engine already had, so conversions never accumulate error.
+      const known = new Map<number, number>()
+      for (const h of t.hits) {
+        if (h < start || h >= end) outside.push(h)
+        else known.set(this.toLoop(h), h)
+      }
+      t.hits = [...outside, ...ev.hits.map((l) => known.get(l) ?? start + l * ratio)]
     }
   }
 
-  /** The part of the base's raw recording that currently forms the loop. */
-  private baseRange(): { start: number; end: number } {
+  /** The part of the base's raw recording that currently forms the loop, and its playback speed. */
+  private baseRange(): { start: number; end: number; ratio: number } {
     const s = this.base.sample
-    return s ? { start: s.trimStart, end: s.trimEnd } : { start: 0, end: 0 }
+    return s ? { start: s.trimStart, end: s.trimEnd, ratio: pitchRatio(s.fx) } : { start: 0, end: 0, ratio: 1 }
+  }
+
+  /** Raw base frame → loop frame. */
+  private toLoop(hit: number): number {
+    const { start, ratio } = this.baseRange()
+    return Math.round((hit - start) / ratio)
   }
 
   /** Convert a track's hits to loop frames for the engine, dropping those outside the trim. */
   private loopHits(t: Track): number[] {
     const { start, end } = this.baseRange()
-    return t.hits.filter((h) => h >= start && h < end).map((h) => h - start)
+    return t.hits.filter((h) => h >= start && h < end).map((h) => this.toLoop(h))
   }
 
   private find(id: TrackId): Track | undefined {
@@ -110,20 +142,30 @@ class Studio {
 
   // --- Tracks ------------------------------------------------------------
 
+  select(id: TrackId) {
+    this.selectedId = id
+  }
+
   addTrack() {
     if (!this.hasBase) return
     const n = this.nextNumber++
     const t = newTrack(`t${n}`, `T${n}`)
     this.tracks.push(t)
+    this.select(t.id)
     this.syncAudible()
   }
 
   removeTrack(id: TrackId) {
     if (id === BASE_ID) return
     if (this.recordingId === id) void this.toggleRecord(id)
+    if (this.editingId === id) this.closeEditor()
     this.engine?.removeTrack(id)
+    const index = this.tracks.findIndex((t) => t.id === id)
     this.tracks = this.tracks.filter((t) => t.id !== id)
-    if (this.editingId === id) this.editingId = null
+    // Selection moves to the track underneath.
+    if (this.selectedId === id) this.select(this.tracks[Math.max(0, index - 1)].id)
+    delete this.pressed[id]
+    delete this.deleting[id]
     this.syncAudible()
   }
 
@@ -145,18 +187,38 @@ class Studio {
     const anySolo = this.tracks.some((t) => t.solo)
     const audible: Record<TrackId, boolean> = {}
     for (const t of this.tracks) audible[t.id] = !t.mute && (!anySolo || t.solo)
+    // The base is always heard while it is being edited.
+    if (this.editingId === BASE_ID) audible[BASE_ID] = true
     this.engine?.setAudible(audible)
   }
 
   // --- Performing --------------------------------------------------------
 
+  toggleInput() {
+    this.inputOn = !this.inputOn
+    this.engine?.setInput(this.inputOn)
+  }
+
   trigger(id: TrackId) {
     this.engine?.trigger(id)
   }
+  /** Hit button held by a key: sound once and show it pressed. */
+  pressStart(id: TrackId) {
+    if (!this.find(id)?.sample) return
+    this.pressed[id] = true
+    this.trigger(id)
+  }
+  pressEnd(id: TrackId) {
+    if (this.pressed[id]) this.pressed[id] = false
+  }
   deleteStart(id: TrackId) {
+    if (!this.find(id)?.sample) return
+    this.deleting[id] = true
     this.engine?.deleteStart(id)
   }
   deleteEnd(id: TrackId) {
+    if (!this.deleting[id]) return
+    this.deleting[id] = false
     this.engine?.deleteEnd(id)
   }
 
@@ -170,7 +232,10 @@ class Studio {
     if (this.recordingId === id) {
       this.recordingId = null
       const raw = await engine.stopRecording()
-      if (!t || raw.length < MIN_RECORDING_SEC * engine.sampleRate) return
+      if (!t) return
+      const problem = recordingProblem(raw, engine.sampleRate)
+      if (problem) this.error = `${problem} — input: ${engine.inputName} / audio: ${engine.state}`
+      if (raw.length < MIN_RECORDING_SEC * engine.sampleRate) return
       t.sample = {
         raw,
         sampleRate: engine.sampleRate,
@@ -198,12 +263,27 @@ class Studio {
   // --- Editing -----------------------------------------------------------
 
   openEditor(id: TrackId) {
-    if (this.find(id)?.sample) this.editingId = id
+    if (!this.find(id)?.sample) return
+    this.select(id)
+    this.editingId = id
+    this.position = null
+    this.engine?.watch(id)
+    // The base editor works on the running loop.
+    if (id === BASE_ID) {
+      this.syncAudible()
+      this.stopAfterEditor = !this.playing
+      if (!this.playing) this.togglePlay()
+    }
   }
 
   closeEditor() {
-    this.engine?.stopPreview()
+    this.engine?.stopAudition()
+    this.engine?.watch(null)
     this.editingId = null
+    this.position = null
+    if (this.stopAfterEditor) this.stopTransport()
+    this.stopAfterEditor = false
+    this.syncAudible()
   }
 
   setTrim(id: TrackId, trimStart: number, trimEnd: number) {
@@ -221,9 +301,19 @@ class Studio {
     this.schedulePush(id)
   }
 
+  /**
+   * The editor's play action (Space or the play button).
+   * Base: restart the loop; a second call before it reaches the end sets the loop end there.
+   * Other tracks: play the sound once from the start.
+   */
   preview(id: TrackId) {
-    const t = this.find(id)
-    if (t?.sample) this.engine?.previewBuffer(renderSample(t.sample))
+    if (!this.engine) return
+    if (id === BASE_ID) {
+      this.engine.tapBase()
+      this.playing = true
+    } else {
+      this.engine.audition(id)
+    }
   }
 
   // --- Settings ----------------------------------------------------------
@@ -262,6 +352,17 @@ class Studio {
       engine.setSample(t.id, buffer)
     }
   }
+}
+
+/** Peaks below this (-60 dB) are treated as silence. */
+const SILENCE_PEAK = 0.001
+
+/** Describe why a recording is unusable, or return null if it is fine. */
+function recordingProblem(raw: Float32Array, sampleRate: number): string | null {
+  if (raw.length < MIN_RECORDING_SEC * sampleRate) return `No audio captured (${raw.length} samples)`
+  let peak = 0
+  for (const v of raw) peak = Math.max(peak, Math.abs(v))
+  return peak < SILENCE_PEAK ? 'Recording is silent' : null
 }
 
 function newTrack(id: TrackId, name: string): Track {

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { keyDown, keyUp, releaseAll } from './app/keyboard'
   import { studio } from './app/studio.svelte'
   import Editor from './ui/Editor.svelte'
   import Icon from './ui/Icon.svelte'
@@ -6,16 +7,9 @@
   import TrackPanel from './ui/TrackPanel.svelte'
 
   let showSettings = $state(false)
-
-  function onKey(e: KeyboardEvent) {
-    if (e.code === 'Space' && !e.repeat && !(e.target instanceof HTMLInputElement)) {
-      e.preventDefault()
-      studio.togglePlay()
-    }
-  }
 </script>
 
-<svelte:window onkeydown={onKey} />
+<svelte:window onkeydown={keyDown} onkeyup={keyUp} onblur={releaseAll} />
 
 {#if !studio.engine}
   <button class="start" onclick={() => studio.start()} disabled={studio.starting}>
@@ -35,6 +29,9 @@
         <Icon name={studio.playing ? 'stop' : 'play'} />
       </button>
       <Led count={studio.flashes.base ?? 0} />
+      <button class="btn input" class:on={studio.inputOn} aria-pressed={studio.inputOn} onclick={() => studio.toggleInput()}>
+        INPUT
+      </button>
       <span class="spacer"></span>
       <button class="btn icon" aria-label="Add track" disabled={!studio.hasBase} onclick={() => studio.addTrack()}>
         <Icon name="add" />
@@ -121,6 +118,16 @@
   }
   .icon {
     width: var(--btn-height);
+  }
+  .input {
+    padding: 0 16px;
+    font-size: 11px;
+    letter-spacing: 0.16em;
+    color: var(--text-dim);
+  }
+  .input.on {
+    background: var(--rec);
+    color: #fff;
   }
   .spacer {
     flex: 1;

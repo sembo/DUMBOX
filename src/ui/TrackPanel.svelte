@@ -9,7 +9,7 @@
   const isBase = $derived(track.id === BASE_ID)
   const recording = $derived(studio.recordingId === track.id)
   const hasSample = $derived(track.sample !== null)
-  let deleting = $state(false)
+  const selected = $derived(studio.selectedId === track.id)
 
   // Pointer-down (not click) so the hit lands the moment the finger touches.
   function hitDown(e: PointerEvent) {
@@ -20,17 +20,21 @@
   function eraseDown(e: PointerEvent) {
     e.preventDefault()
     ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
-    deleting = true
     studio.deleteStart(track.id)
   }
   function eraseUp() {
-    if (!deleting) return
-    deleting = false
     studio.deleteEnd(track.id)
   }
 </script>
 
-<section class="panel" class:base={isBase}>
+<!-- Touching anything in the panel selects the track. -->
+<section
+  class="panel"
+  class:base={isBase}
+  class:selected
+  aria-current={selected}
+  onpointerdowncapture={() => studio.select(track.id)}
+>
   <header>
     <Led count={studio.flashes[track.id] ?? 0} on={recording} color={recording ? 'var(--rec)' : 'var(--led)'} />
     <span class="name">{track.name}</span>
@@ -45,12 +49,18 @@
     </button>
 
     {#if !isBase}
-      <button class="btn hit" aria-label="Play" disabled={!hasSample} onpointerdown={hitDown}>
+      <button
+        class="btn hit"
+        class:active={studio.pressed[track.id]}
+        aria-label="Play"
+        disabled={!hasSample}
+        onpointerdown={hitDown}
+      >
         <Icon name="hit" />
       </button>
       <button
         class="btn"
-        class:active={deleting}
+        class:active={studio.deleting[track.id]}
         aria-label="Delete"
         disabled={!hasSample}
         onpointerdown={eraseDown}
@@ -82,6 +92,12 @@
   }
   .panel.base {
     background: var(--panel-base);
+  }
+  .panel.selected {
+    box-shadow: inset 0 0 0 1px var(--selected);
+  }
+  .panel.selected .name {
+    color: var(--selected);
   }
   header {
     display: flex;

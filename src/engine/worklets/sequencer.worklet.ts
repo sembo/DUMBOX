@@ -3,6 +3,9 @@
 
 import { BASE_ID, type EngineCommand, type EngineEvent, type TrackId } from '../types'
 
+/** A second tap sooner than this restarts the loop instead of ending it. */
+const MIN_TAPPED_LOOP_SEC = 0.05
+
 interface TrackState {
   sample: Float32Array | null
   /** Hit positions in frames from the loop start. Unsorted; order does not matter. */
@@ -18,9 +21,19 @@ class SequencerProcessor extends AudioWorkletProcessor {
   private baseAudible = true
   private tracks = new Map<TrackId, TrackState>()
   private playing = false
+  private inputEnabled = false
   private playhead = 0
   /** Output + input latency in frames. A press is placed where the player heard the loop, not where the engine is. */
   private latency = 0
+  /** One-shot voice for the editor, independent of the loop and the track voices. */
+  private auditionId: TrackId | null = null
+  private auditionPos = 0
+  /** Frames played since a base tap started the loop, or null when no end tap is awaited. */
+  private tapElapsed: number | null = null
+  /** Track whose playback position is reported. */
+  private watchId: TrackId | null = null
+  private reportWait = 0
+  private reporting = false
   /** Scratch list of event offsets inside the current block. */
   private offsets: number[] = []
 
@@ -63,6 +76,7 @@ class SequencerProcessor extends AudioWorkletProcessor {
         this.track(cmd.id).hits = cmd.hits.slice()
         break
       case 'removeTrack':
+        if (this.auditionId === cmd.id) this.auditionId = null
         this.tracks.delete(cmd.id)
         break
       case 'play':
@@ -71,18 +85,22 @@ class SequencerProcessor extends AudioWorkletProcessor {
       case 'stop':
         this.playing = false
         this.playhead = 0
+        this.tapElapsed = null
         break
       case 'trigger': {
         const t = this.track(cmd.id)
         if (!t.sample) break
         t.voicePos = 0
         if (t.audible) this.send({ type: 'fired', id: cmd.id })
-        if (this.playing && this.loopLen > 0) {
+        if (this.inputEnabled && this.playing && this.loopLen > 0) {
           t.hits.push(mod(this.playhead - this.latency, this.loopLen))
           this.send({ type: 'hits', id: cmd.id, hits: t.hits.slice() })
         }
         break
       }
+      case 'setInput':
+        this.inputEnabled = cmd.enabled
+        break
       case 'deleteStart':
         this.track(cmd.id).deleting = true
         break
@@ -93,10 +111,45 @@ class SequencerProcessor extends AudioWorkletProcessor {
         this.baseAudible = cmd.audible[BASE_ID] ?? true
         for (const [id, t] of this.tracks) t.audible = cmd.audible[id] ?? true
         break
+      case 'audition':
+        this.auditionId = cmd.id
+        this.auditionPos = 0
+        this.reportWait = 0
+        break
+      case 'stopAudition':
+        this.auditionId = null
+        break
+      case 'tapBase':
+        this.tapBase()
+        break
+      case 'watch':
+        this.tapElapsed = null
+        this.watchId = cmd.id
+        this.reportWait = 0
+        this.reporting = false
+        break
       case 'setLatency':
         this.latency = Math.max(0, Math.round(cmd.frames))
         break
     }
+  }
+
+  private tapBase() {
+    const base = this.base
+    if (!base || base.length === 0) return
+    // Where the player heard the loop when tapping, counted from the first tap.
+    const heard = this.tapElapsed === null ? -1 : this.tapElapsed - this.latency
+    if (heard >= sampleRate * MIN_TAPPED_LOOP_SEC && heard < base.length) {
+      // Cut right away so the new loop is in time; the main thread then sends the re-rendered buffer and hits.
+      this.base = base.subarray(0, heard)
+      for (const t of this.tracks.values()) t.hits = t.hits.filter((h) => h < heard)
+      this.tapElapsed = null
+      this.send({ type: 'loopEnd', frames: heard })
+    } else {
+      this.tapElapsed = 0
+    }
+    this.playhead = 0
+    this.playing = true
   }
 
   process(_inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
@@ -144,11 +197,58 @@ class SequencerProcessor extends AudioWorkletProcessor {
       renderVoice(t, left, n, this.offsets)
     }
 
+    this.renderAudition(left, n)
+
     // Mono engine: copy to any further channels.
     for (let c = 1; c < out.length; c++) out[c].set(left)
 
-    if (running) this.playhead = (start + n) % len
+    if (running) {
+      this.playhead = (start + n) % len
+      if (this.tapElapsed !== null) this.tapElapsed += n
+    }
+    this.reportPosition()
     return true
+  }
+
+  private bufferOf(id: TrackId): Float32Array | null {
+    return id === BASE_ID ? this.base : (this.tracks.get(id)?.sample ?? null)
+  }
+
+  private renderAudition(out: Float32Array, n: number) {
+    if (this.auditionId === null) return
+    const buf = this.bufferOf(this.auditionId)
+    if (buf) {
+      const count = Math.min(n, buf.length - this.auditionPos)
+      for (let i = 0; i < count; i++) out[i] += buf[this.auditionPos + i]
+      this.auditionPos += n
+    }
+    if (!buf || this.auditionPos >= buf.length) this.auditionId = null
+  }
+
+  private progressOf(id: TrackId): number | null {
+    const buf = this.bufferOf(id)
+    if (!buf) return null
+    if (this.auditionId === id) return this.auditionPos / buf.length
+    if (id === BASE_ID) return this.playing && this.baseAudible ? this.playhead / buf.length : null
+    const t = this.tracks.get(id)
+    return t && t.audible && t.voicePos >= 0 ? t.voicePos / buf.length : null
+  }
+
+  /** About 60 reports a second while sounding, plus one when the sound stops. */
+  private reportPosition() {
+    const id = this.watchId
+    if (id === null) return
+    const progress = this.progressOf(id)
+    if (progress === null) {
+      if (this.reporting) this.send({ type: 'position', id, progress })
+      this.reporting = false
+      this.reportWait = 0
+      return
+    }
+    if (this.reportWait-- > 0) return
+    this.reportWait = 5
+    this.reporting = true
+    this.send({ type: 'position', id, progress })
   }
 }
 

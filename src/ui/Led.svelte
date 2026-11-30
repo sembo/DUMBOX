@@ -18,6 +18,7 @@
 <style>
   .led {
     display: inline-block;
+    flex-shrink: 0;
     width: var(--led-size);
     height: var(--led-size);
     border-radius: 50%;

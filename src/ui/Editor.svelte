@@ -1,5 +1,6 @@
 <script lang="ts">
   import { studio, type Track } from '../app/studio.svelte'
+  import { filterSetting, pitchRatio, pitchSemitones } from '../engine/dsp/effects'
   import { BASE_ID, type FxParams } from '../engine/types'
   import Icon from './Icon.svelte'
   import Waveform from './Waveform.svelte'
@@ -7,18 +8,38 @@
   let { track }: { track: Track } = $props()
 
   const FX: { key: keyof FxParams; label: string }[] = [
+    { key: 'pitch', label: 'PITCH' },
     { key: 'rate', label: 'RATE' },
     { key: 'crush', label: 'BITS' },
     { key: 'drive', label: 'DRIVE' },
     { key: 'fold', label: 'FOLD' },
+    { key: 'filter', label: 'FILTER' },
+    { key: 'reso', label: 'RESO' },
     { key: 'level', label: 'LEVEL' },
   ]
+
+  /** Readout for the knobs whose center position has a meaning. */
+  function readout(key: keyof FxParams, fx: FxParams): string {
+    if (key === 'pitch') {
+      const st = pitchSemitones(fx)
+      return `${st > 0 ? '+' : ''}${st} st`
+    }
+    if (key === 'filter') {
+      const { mode, hz } = filterSetting(fx.filter)
+      if (mode === 'off') return 'OFF'
+      const freq = hz >= 1000 ? `${(hz / 1000).toFixed(1)}k` : `${Math.round(hz)}`
+      return `${mode === 'lowpass' ? 'LP' : 'HP'} ${freq}`
+    }
+    return ''
+  }
 
   const sample = $derived(track.sample!)
   const isBase = $derived(track.id === BASE_ID)
   // Keep at least 10 ms so a trim can never produce an empty loop.
   const minFrames = $derived(Math.round(sample.sampleRate * 0.01))
-  const seconds = $derived(((sample.trimEnd - sample.trimStart) / sample.sampleRate).toFixed(2))
+  const seconds = $derived(
+    ((sample.trimEnd - sample.trimStart) / pitchRatio(sample.fx) / sample.sampleRate).toFixed(2),
+  )
 </script>
 
 <div class="backdrop">
@@ -36,14 +57,13 @@
       trimStart={sample.trimStart}
       trimEnd={sample.trimEnd}
       {minFrames}
+      progress={studio.position}
       onchange={(s, e) => studio.setTrim(track.id, s, e)}
     />
 
-    {#if !isBase}
-      <button class="btn preview" aria-label="Preview" onpointerdown={() => studio.preview(track.id)}>
-        <Icon name="play" />
-      </button>
-    {/if}
+    <button class="btn preview" aria-label="Preview" onpointerdown={() => studio.preview(track.id)}>
+      <Icon name="play" />
+    </button>
 
     <div class="fx">
       {#each FX as f (f.key)}
@@ -57,6 +77,7 @@
             value={sample.fx[f.key]}
             oninput={(e) => studio.setFx(track.id, f.key, e.currentTarget.valueAsNumber)}
           />
+          <span class="value">{readout(f.key, sample.fx)}</span>
         </label>
       {/each}
     </div>
@@ -89,6 +110,11 @@
     display: flex;
     flex-direction: column;
     gap: var(--gap);
+    max-height: 100dvh;
+    overflow-y: auto;
+  }
+  .sheet > :global(*) {
+    flex-shrink: 0;
   }
   header {
     display: flex;
@@ -115,11 +141,17 @@
   }
   label {
     display: grid;
-    grid-template-columns: 56px 1fr;
+    grid-template-columns: 56px 1fr 56px;
+    gap: var(--gap);
     align-items: center;
     font-size: 11px;
     letter-spacing: 0.12em;
     color: var(--text-dim);
+  }
+  .value {
+    text-align: right;
+    letter-spacing: normal;
+    font-variant-numeric: tabular-nums;
   }
   input[type='range'] {
     width: 100%;

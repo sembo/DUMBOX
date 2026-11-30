@@ -22,7 +22,8 @@ export class AudioEngine {
   private micSource: MediaStreamAudioSourceNode | null = null
   private chunks: Float32Array[] = []
   private recordDone: (() => void) | null = null
-  private preview: AudioBufferSourceNode | null = null
+  /** Name of the microphone used by the latest recording. */
+  inputName = ''
 
   private constructor(
     private readonly ctx: AudioContext,
@@ -101,6 +102,9 @@ export class AudioEngine {
   trigger(id: TrackId) {
     this.send({ type: 'trigger', id })
   }
+  setInput(enabled: boolean) {
+    this.send({ type: 'setInput', enabled })
+  }
   deleteStart(id: TrackId) {
     this.send({ type: 'deleteStart', id })
   }
@@ -109,6 +113,26 @@ export class AudioEngine {
   }
   setAudible(audible: Record<TrackId, boolean>) {
     this.send({ type: 'setAudible', audible })
+  }
+
+  /** 'running' when audio is being processed; anything else means nothing can be recorded or heard. */
+  get state(): string {
+    return this.ctx.state
+  }
+
+  // --- Editor ------------------------------------------------------------
+
+  audition(id: TrackId) {
+    this.send({ type: 'audition', id })
+  }
+  stopAudition() {
+    this.send({ type: 'stopAudition' })
+  }
+  tapBase() {
+    this.send({ type: 'tapBase' })
+  }
+  watch(id: TrackId | null) {
+    this.send({ type: 'watch', id })
   }
 
   // --- Latency -----------------------------------------------------------
@@ -142,6 +166,7 @@ export class AudioEngine {
       audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
     })
     this.stream = stream
+    this.inputName = stream.getAudioTracks()[0]?.label || 'unknown input'
     this.micSource = this.ctx.createMediaStreamSource(stream)
     this.micSource.connect(this.recorder)
     this.chunks = []
@@ -162,25 +187,6 @@ export class AudioEngine {
     // Re-apply latency: the audio route may have changed.
     this.sendLatency()
     return concat(this.chunks)
-  }
-
-  // --- Preview (editor) --------------------------------------------------
-
-  previewBuffer(data: Float32Array) {
-    this.stopPreview()
-    if (data.length === 0) return
-    const buf = this.ctx.createBuffer(1, data.length, this.sampleRate)
-    buf.copyToChannel(data as Float32Array<ArrayBuffer>, 0)
-    const src = this.ctx.createBufferSource()
-    src.buffer = buf
-    src.connect(this.ctx.destination)
-    src.start()
-    this.preview = src
-  }
-
-  stopPreview() {
-    this.preview?.stop()
-    this.preview = null
   }
 }
 

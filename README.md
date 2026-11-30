@@ -4,7 +4,25 @@ A layered drum sampler / sequencer for Mac and iPhone, built as a PWA.
 
 Record a base loop, then stack tracks on top of it. Hits are placed by ear: press Play
 on a track while the loop runs and the hit lands where you pressed. Hold Delete to erase
-the hits you hear. No piano roll — each track only has an LED that lights when it sounds.
+the hits you hear. Hits are only placed while INPUT is on; turn it off to practise.
+No piano roll — each track only has an LED that lights when it sounds.
+
+## Keys
+
+Keys act on the selected track (the one last touched).
+
+| Key | Action |
+| --- | --- |
+| Space | Hit the selected track (base selected: start/stop the loop). In a track editor: play the sound once from the start. In the base editor: see below |
+| Delete (hold) | Erase the selected track's hits |
+| R | Start / stop recording |
+| E | Open / close the editor |
+| Esc | Input mode on / off |
+| Enter | Start / stop the loop |
+
+The base editor keeps the loop playing. Space (or its play button) restarts the loop from the
+head; pressing it again before the first pass reaches the end sets the loop end at that point.
+Drag the end handle to lengthen the loop again.
 
 ## Develop
 

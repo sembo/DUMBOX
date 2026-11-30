@@ -5,12 +5,15 @@
     trimStart,
     trimEnd,
     minFrames,
+    progress,
     onchange,
   }: {
     raw: Float32Array
     trimStart: number
     trimEnd: number
     minFrames: number
+    /** Playback position, 0..1 through the trimmed range, or null when silent. */
+    progress: number | null
     onchange: (start: number, end: number) => void
   } = $props()
 
@@ -18,6 +21,11 @@
   let width = $state(0)
   let height = $state(0)
   let dragging: 'start' | 'end' | null = null
+
+  // An overlay element, so moving it does not redraw the waveform.
+  const playhead = $derived(
+    progress === null ? null : (trimStart + progress * (trimEnd - trimStart)) / raw.length,
+  )
 
   $effect(() => {
     draw(raw, trimStart, trimEnd, width, height)
@@ -95,15 +103,28 @@
     onpointerup={up}
     onpointercancel={up}
   ></canvas>
+  {#if playhead !== null}
+    <span class="playhead" style:left="{playhead * 100}%"></span>
+  {/if}
 </div>
 
 <style>
   .wrap {
+    position: relative;
     width: 100%;
     height: var(--wave-height);
     background: var(--wave-bg);
     border-radius: var(--radius);
     overflow: hidden;
+  }
+  .playhead {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    margin-left: -1px;
+    background: var(--playhead);
+    pointer-events: none;
   }
   canvas {
     display: block;

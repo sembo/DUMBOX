@@ -7,6 +7,8 @@ export const BASE_ID: TrackId = 'base'
 
 /** Effect parameters. Every value is normalized 0..1 so the UI and a future native port stay simple. */
 export interface FxParams {
+  /** Varispeed pitch: changes pitch and length together. 0.5 = original, 0..1 = -24..+24 semitones. */
+  pitch: number
   /** Sample-rate reduction (sample & hold). 0 = off. */
   rate: number
   /** Bit-depth reduction. 0 = off (16 bit), 1 = 1 bit. */
@@ -15,11 +17,15 @@ export interface FxParams {
   drive: number
   /** Wavefolder. 0 = off. */
   fold: number
+  /** One-knob filter. 0.5 = off, below = low-pass (closing toward 0), above = high-pass (rising toward 1). */
+  filter: number
+  /** Filter resonance. */
+  reso: number
   /** Output level. 0.5 = unity, 1 = +6 dB. */
   level: number
 }
 
-export const DEFAULT_FX: FxParams = { rate: 0, crush: 0, drive: 0, fold: 0, level: 0.5 }
+export const DEFAULT_FX: FxParams = { pitch: 0.5, rate: 0, crush: 0, drive: 0, fold: 0, filter: 0.5, reso: 0, level: 0.5 }
 
 /** A recorded sample plus its non-destructive edits. The raw recording is never modified. */
 export interface SampleData {
@@ -39,10 +45,22 @@ export type EngineCommand =
   | { type: 'play' }
   | { type: 'stop' }
   | { type: 'trigger'; id: TrackId }
+  /** While off, triggers only make sound; while on, they are also placed on the loop. */
+  | { type: 'setInput'; enabled: boolean }
   | { type: 'deleteStart'; id: TrackId }
   | { type: 'deleteEnd'; id: TrackId }
   | { type: 'setAudible'; audible: Record<TrackId, boolean> }
   | { type: 'setLatency'; frames: number }
+  /** Play a track's sound once from the start (editor). Never placed on the loop; ignores Mute/Solo. */
+  | { type: 'audition'; id: TrackId }
+  | { type: 'stopAudition' }
+  /**
+   * Base editor tap. First tap: loop from the start. A second tap before that first pass ends:
+   * the loop ends at the point the player heard, and restarts.
+   */
+  | { type: 'tapBase' }
+  /** Report the playback position of one track (the one being edited), or of none. */
+  | { type: 'watch'; id: TrackId | null }
 
 /** Messages from the sequencer worklet to the main thread. */
 export type EngineEvent =
@@ -50,3 +68,7 @@ export type EngineEvent =
   | { type: 'fired'; id: TrackId }
   /** The hit list of a track changed inside the engine (recorded or deleted in real time). */
   | { type: 'hits'; id: TrackId; hits: number[] }
+  /** Playback position of the watched track, 0..1 through its rendered sample. null = not sounding. */
+  | { type: 'position'; id: TrackId; progress: number | null }
+  /** A tap shortened the base loop to this many frames of the rendered loop. */
+  | { type: 'loopEnd'; frames: number }
