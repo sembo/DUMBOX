@@ -35,6 +35,7 @@
 
   const sample = $derived(track.sample!)
   const isBase = $derived(track.id === BASE_ID)
+  const recording = $derived(studio.recordingId === track.id)
   // Keep at least 10 ms so a trim can never produce an empty loop.
   const minFrames = $derived(Math.round(sample.sampleRate * 0.01))
   const seconds = $derived(
@@ -61,9 +62,19 @@
       onchange={(s, e) => studio.setTrim(track.id, s, e)}
     />
 
-    <button class="btn preview" aria-label="Preview" onpointerdown={() => studio.preview(track.id)}>
-      <Icon name="play" />
-    </button>
+    <div class="actions">
+      <button
+        class="btn rec"
+        class:active={recording}
+        aria-label="Rec"
+        onclick={() => studio.toggleRecord(track.id)}
+      >
+        <Icon name="rec" />
+      </button>
+      <button class="btn preview" aria-label="Preview" onpointerdown={() => studio.preview(track.id)}>
+        <Icon name="play" />
+      </button>
+    </div>
 
     <div class="fx">
       <div class="row">
@@ -144,6 +155,19 @@
   }
   .icon {
     width: var(--btn-height);
+  }
+  .actions {
+    display: flex;
+    gap: var(--gap);
+  }
+  .preview {
+    flex: 3;
+  }
+  .rec {
+    flex: 1;
+  }
+  .rec.active {
+    color: var(--rec);
   }
   .fx {
     display: flex;

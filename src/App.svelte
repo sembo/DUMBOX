@@ -7,9 +7,42 @@
   import TrackPanel from './ui/TrackPanel.svelte'
 
   let showSettings = $state(false)
+
+  // Dropping audio files. A counter, because entering a child element fires leave for its parent.
+  let dragDepth = $state(0)
+  const hasFiles = (e: DragEvent) => e.dataTransfer?.types.includes('Files') ?? false
+
+  function dragEnter(e: DragEvent) {
+    if (hasFiles(e)) dragDepth++
+  }
+  function dragLeave(e: DragEvent) {
+    if (hasFiles(e)) dragDepth = Math.max(0, dragDepth - 1)
+  }
+  function dragOver(e: DragEvent) {
+    // Required for the drop to be accepted; also stops the browser opening the file.
+    if (hasFiles(e)) e.preventDefault()
+  }
+  function drop(e: DragEvent) {
+    if (!hasFiles(e)) return
+    e.preventDefault()
+    dragDepth = 0
+    void studio.importFiles([...(e.dataTransfer?.files ?? [])])
+  }
 </script>
 
-<svelte:window onkeydown={keyDown} onkeyup={keyUp} onblur={releaseAll} />
+<svelte:window
+  onkeydown={keyDown}
+  onkeyup={keyUp}
+  onblur={releaseAll}
+  ondragenter={dragEnter}
+  ondragleave={dragLeave}
+  ondragover={dragOver}
+  ondrop={drop}
+/>
+
+{#if dragDepth > 0}
+  <div class="drop">DROP AUDIO</div>
+{/if}
 
 {#if !studio.engine}
   <button class="start" onclick={() => studio.start()} disabled={studio.starting}>
@@ -32,10 +65,33 @@
       <button class="btn input" class:on={studio.inputOn} aria-pressed={studio.inputOn} onclick={() => studio.toggleInput()}>
         INPUT
       </button>
+      <button
+        class="btn input"
+        aria-label="Duplicate scene"
+        disabled={!studio.hasBase || studio.recordingId !== null}
+        onclick={() => studio.duplicateScene()}
+      >
+        DUP
+      </button>
       <span class="spacer"></span>
       <button class="btn icon" class:active={showSettings} aria-label="Settings" onclick={() => (showSettings = !showSettings)}>
         <Icon name="more" />
       </button>
+    </div>
+
+    <!-- One button per scene. Pointer-down, so the switch lands the moment it is touched. -->
+    <div class="scenes" role="group" aria-label="Scenes">
+      {#each studio.scenes as scene, i (scene.id)}
+        <button
+          class="btn scene"
+          class:current={scene.id === studio.sceneId}
+          aria-pressed={scene.id === studio.sceneId}
+          disabled={studio.recordingId !== null}
+          onpointerdown={() => studio.selectScene(scene.id)}
+        >
+          {i + 1}
+        </button>
+      {/each}
     </div>
 
     {#if showSettings}
@@ -52,6 +108,11 @@
           />
           <span class="value">{studio.latencyOffsetMs} ms</span>
         </label>
+        <div class="project">
+          <span>PROJECT</span>
+          <button class="btn" disabled={studio.isEmpty} onclick={() => studio.saveProject()}>SAVE</button>
+          <button class="btn" disabled={studio.recordingId !== null} onclick={() => studio.pickProject()}>OPEN</button>
+        </div>
       </div>
     {/if}
 
@@ -72,6 +133,10 @@
   {#if studio.editing}
     <Editor track={studio.editing} />
   {/if}
+{/if}
+
+{#if studio.notice}
+  <div class="notice">{studio.notice}</div>
 {/if}
 
 {#if studio.error}
@@ -113,6 +178,7 @@
   }
   .topbar {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--gap);
   }
@@ -135,6 +201,24 @@
   .spacer {
     flex: 1;
   }
+  .scenes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--gap);
+  }
+  .scene {
+    flex: 0 0 auto;
+    min-width: 44px;
+    height: 36px;
+    padding: 0 12px;
+    font-size: 12px;
+    color: var(--text-dim);
+    font-variant-numeric: tabular-nums;
+  }
+  .scene.current {
+    background: var(--accent);
+    color: var(--bg);
+  }
   .settings label {
     display: grid;
     grid-template-columns: 72px 1fr 56px;
@@ -143,6 +227,26 @@
     font-size: 11px;
     letter-spacing: 0.12em;
     color: var(--text-dim);
+  }
+  .settings {
+    display: flex;
+    flex-direction: column;
+    gap: var(--gap);
+  }
+  .project {
+    display: grid;
+    grid-template-columns: 72px 1fr 1fr;
+    align-items: center;
+    gap: var(--gap);
+    font-size: 11px;
+    letter-spacing: 0.12em;
+    color: var(--text-dim);
+  }
+  .project .btn {
+    height: 36px;
+    font-size: 11px;
+    letter-spacing: 0.16em;
+    color: var(--text);
   }
   .settings input {
     accent-color: var(--accent);
@@ -173,6 +277,35 @@
   }
   .next:active {
     background: var(--btn);
+  }
+  .drop {
+    position: fixed;
+    inset: 8px;
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 2px dashed var(--text-dim);
+    border-radius: var(--radius);
+    background: rgb(0 0 0 / 0.6);
+    color: var(--text);
+    font-size: 12px;
+    letter-spacing: 0.3em;
+    pointer-events: none;
+  }
+  .notice {
+    position: fixed;
+    left: var(--gap);
+    right: var(--gap);
+    bottom: calc(var(--gap) + env(safe-area-inset-bottom));
+    padding: 12px;
+    background: var(--btn-active);
+    color: var(--text);
+    border-radius: var(--radius);
+    font-size: 12px;
+    text-align: center;
+    z-index: 20;
+    pointer-events: none;
   }
   .error {
     position: fixed;

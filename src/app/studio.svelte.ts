@@ -2,7 +2,18 @@
 
 import { AudioEngine } from '../engine/AudioEngine'
 import { pitchRatio, renderSample } from '../engine/dsp/effects'
-import { BASE_ID, DEFAULT_FX, type EngineEvent, type FxKnob, type SampleData, type TrackId } from '../engine/types'
+import { pickFile, saveFile } from '../project/files'
+import { decodeProject, encodeProject, type Project } from '../project/project'
+import {
+  BASE_ID,
+  DEFAULT_FX,
+  INITIAL_SCENE,
+  type EngineEvent,
+  type FxKnob,
+  type SampleData,
+  type SceneId,
+  type TrackId,
+} from '../engine/types'
 
 export interface Track {
   id: TrackId
@@ -19,20 +30,33 @@ export interface Track {
   solo: boolean
 }
 
+/** One screen of tracks. The first track is always the base. */
+export interface Scene {
+  id: SceneId
+  tracks: Track[]
+  /** The track last operated on in this scene; keyboard controls act on it. */
+  selectedId: TrackId
+}
+
+const MAX_NAME_LENGTH = 16
+
+/** Longest audio file accepted, so a whole song is not loaded as a loop or a sample by accident. */
+const MAX_IMPORT_SEC = 60
+
 /** Recordings shorter than this are treated as accidental taps and ignored. */
 const MIN_RECORDING_SEC = 0.03
 
 class Studio {
   engine = $state.raw<AudioEngine | null>(null)
   starting = $state(false)
-  tracks = $state<Track[]>([newTrack(BASE_ID, 'BASE')])
+  scenes = $state<Scene[]>([newScene(INITIAL_SCENE)])
+  /** The scene being played and edited. */
+  sceneId = $state<SceneId>(INITIAL_SCENE)
   playing = $state(false)
   /** Input mode: hits are placed on the loop only while this is on. Off = practice. */
   inputOn = $state(false)
   recordingId = $state<TrackId | null>(null)
   editingId = $state<TrackId | null>(null)
-  /** The track last operated on; keyboard controls act on it. */
-  selectedId = $state<TrackId>(BASE_ID)
   /** Hit / Delete buttons currently held, by key or pointer. */
   pressed = $state<Record<TrackId, boolean>>({})
   deleting = $state<Record<TrackId, boolean>>({})
@@ -42,15 +66,31 @@ class Studio {
   flashes = $state<Record<TrackId, number>>({})
   latencyOffsetMs = $state(0)
   error = $state<string | null>(null)
+  /** A short confirmation ("Saved ..."), shown for a few seconds. */
+  notice = $state<string | null>(null)
 
   private nextNumber = 1
+  private nextScene = 2
   /** The base editor started the loop, so closing it stops the loop again. */
   private stopAfterEditor = false
-  private pendingPush = new Set<TrackId>()
+  private pendingPush = new Map<string, [SceneId, TrackId]>()
   private pushFrame = 0
 
+  get scene(): Scene {
+    return this.sceneById(this.sceneId)!
+  }
+  get tracks(): Track[] {
+    return this.scene.tracks
+  }
+  get selectedId(): TrackId {
+    return this.scene.selectedId
+  }
   get base(): Track {
     return this.tracks[0]
+  }
+  /** True until something has been recorded or loaded. */
+  get isEmpty(): boolean {
+    return this.scenes.every((sc) => sc.tracks.every((t) => !t.sample))
   }
   get hasBase(): boolean {
     return this.base.sample !== null
@@ -85,52 +125,58 @@ class Studio {
         if (this.editingId === ev.id) this.position = ev.progress
       }, delay)
     } else if (ev.type === 'loopEnd') {
-      const s = this.base.sample
-      if (!s) return
+      const sc = this.sceneById(ev.scene)
+      const s = sc?.tracks[0].sample
+      if (!sc || !s) return
       const length = Math.round(ev.frames * pitchRatio(s.fx))
       // A reversed loop starts at the trim end, so ending it earlier moves the trim start.
-      if (s.fx.reverse) this.setTrim(BASE_ID, Math.max(s.trimEnd - length, s.trimStart), s.trimEnd)
-      else this.setTrim(BASE_ID, s.trimStart, Math.min(s.trimStart + length, s.trimEnd))
+      if (s.fx.reverse) this.trim(sc, BASE_ID, Math.max(s.trimEnd - length, s.trimStart), s.trimEnd)
+      else this.trim(sc, BASE_ID, s.trimStart, Math.min(s.trimStart + length, s.trimEnd))
     } else if (ev.type === 'hits') {
-      const t = this.find(ev.id)
-      if (!t) return
+      const sc = this.sceneById(ev.scene)
+      const t = sc?.tracks.find((x) => x.id === ev.id)
+      if (!sc || !t) return
       // The engine only knows the hits inside the loop, in loop frames.
-      const { start, end } = this.baseRange()
+      const { start, end } = this.baseRange(sc)
       const outside: number[] = []
       // Reuse the stored value for hits the engine already had, so conversions never accumulate error.
       const known = new Map<number, number>()
       for (const h of t.hits) {
         if (h < start || h >= end) outside.push(h)
-        else known.set(this.toLoop(h), h)
+        else known.set(this.toLoop(sc, h), h)
       }
-      t.hits = [...outside, ...ev.hits.map((l) => known.get(l) ?? this.toRaw(l))]
+      t.hits = [...outside, ...ev.hits.map((l) => known.get(l) ?? this.toRaw(sc, l))]
     }
   }
 
+  private sceneById(id: SceneId): Scene | undefined {
+    return this.scenes.find((s) => s.id === id)
+  }
+
   /** The part of the base's raw recording that currently forms the loop, and how it is played. */
-  private baseRange(): { start: number; end: number; ratio: number; reverse: boolean } {
-    const s = this.base.sample
+  private baseRange(sc: Scene): { start: number; end: number; ratio: number; reverse: boolean } {
+    const s = sc.tracks[0].sample
     return s
       ? { start: s.trimStart, end: s.trimEnd, ratio: pitchRatio(s.fx), reverse: s.fx.reverse }
       : { start: 0, end: 0, ratio: 1, reverse: false }
   }
 
   /** Raw base frame → loop frame. */
-  private toLoop(hit: number): number {
-    const { start, end, ratio, reverse } = this.baseRange()
+  private toLoop(sc: Scene, hit: number): number {
+    const { start, end, ratio, reverse } = this.baseRange(sc)
     return Math.round((reverse ? end - 1 - hit : hit - start) / ratio)
   }
 
   /** Loop frame → raw base frame. */
-  private toRaw(frame: number): number {
-    const { start, end, ratio, reverse } = this.baseRange()
+  private toRaw(sc: Scene, frame: number): number {
+    const { start, end, ratio, reverse } = this.baseRange(sc)
     return reverse ? end - 1 - frame * ratio : start + frame * ratio
   }
 
   /** Convert a track's hits to loop frames for the engine, dropping those outside the trim. */
-  private loopHits(t: Track): number[] {
-    const { start, end } = this.baseRange()
-    return t.hits.filter((h) => h >= start && h < end).map((h) => this.toLoop(h))
+  private loopHits(sc: Scene, t: Track): number[] {
+    const { start, end } = this.baseRange(sc)
+    return t.hits.filter((h) => h >= start && h < end).map((h) => this.toLoop(sc, h))
   }
 
   private find(id: TrackId): Track | undefined {
@@ -154,7 +200,46 @@ class Studio {
   // --- Tracks ------------------------------------------------------------
 
   select(id: TrackId) {
-    this.selectedId = id
+    this.scene.selectedId = id
+  }
+
+  // --- Scenes ------------------------------------------------------------
+
+  /** Play another scene right away, from the playhead position the current one has reached. */
+  selectScene(id: SceneId) {
+    // Not while recording or editing: those belong to the scene they started in.
+    if (id === this.sceneId || !this.sceneById(id) || this.recordingId || this.editingId) return
+    for (const trackId of Object.keys(this.deleting)) this.deleteEnd(trackId)
+    this.sceneId = id
+    this.engine?.selectScene(id)
+  }
+
+  /** Copy the current scene to a new last scene and switch to it. The copy sounds the same, so the switch is seamless. */
+  duplicateScene() {
+    const engine = this.engine
+    if (!engine || !this.hasBase || this.recordingId || this.editingId) return
+    const from = this.scene
+    const copy: Scene = {
+      id: `s${this.nextScene++}`,
+      selectedId: from.selectedId,
+      tracks: from.tracks.map(cloneTrack),
+    }
+    engine.dupScene(from.id, copy.id)
+    this.scenes.push(copy)
+    this.selectScene(copy.id)
+  }
+
+  /** Move the selection along the stack: +1 is the track above, -1 the one below. */
+  moveSelection(delta: 1 | -1) {
+    const index = this.tracks.findIndex((t) => t.id === this.selectedId)
+    const next = this.tracks[Math.min(this.tracks.length - 1, Math.max(0, index + delta))]
+    this.select(next.id)
+  }
+
+  rename(id: TrackId, name: string) {
+    const t = this.find(id)
+    const clean = name.trim().replace(/\s+/g, ' ').slice(0, MAX_NAME_LENGTH)
+    if (t && clean) t.name = clean
   }
 
   addTrack() {
@@ -170,9 +255,9 @@ class Studio {
     if (id === BASE_ID) return
     if (this.recordingId === id) void this.toggleRecord(id)
     if (this.editingId === id) this.closeEditor()
-    this.engine?.removeTrack(id)
+    this.engine?.removeTrack(this.sceneId, id)
     const index = this.tracks.findIndex((t) => t.id === id)
-    this.tracks = this.tracks.filter((t) => t.id !== id)
+    this.scene.tracks = this.tracks.filter((t) => t.id !== id)
     // Selection moves to the track underneath.
     if (this.selectedId === id) this.select(this.tracks[Math.max(0, index - 1)].id)
     delete this.pressed[id]
@@ -195,12 +280,16 @@ class Studio {
   }
 
   private syncAudible() {
-    const anySolo = this.tracks.some((t) => t.solo)
+    this.pushAudible(this.scene)
+  }
+
+  private pushAudible(sc: Scene) {
+    const anySolo = sc.tracks.some((t) => t.solo)
     const audible: Record<TrackId, boolean> = {}
-    for (const t of this.tracks) audible[t.id] = !t.mute && (!anySolo || t.solo)
+    for (const t of sc.tracks) audible[t.id] = !t.mute && (!anySolo || t.solo)
     // The base is always heard while it is being edited.
-    if (this.editingId === BASE_ID) audible[BASE_ID] = true
-    this.engine?.setAudible(audible)
+    if (sc.id === this.sceneId && this.editingId === BASE_ID) audible[BASE_ID] = true
+    this.engine?.setAudible(sc.id, audible)
   }
 
   // --- Performing --------------------------------------------------------
@@ -238,6 +327,7 @@ class Studio {
   async toggleRecord(id: TrackId) {
     const engine = this.engine
     if (!engine) return
+    const sc = this.scene
     const t = this.find(id)
 
     if (this.recordingId === id) {
@@ -250,16 +340,7 @@ class Studio {
         (engine.inputProcessing.length ? `Browser processing still on: ${engine.inputProcessing.join(', ')}` : null)
       if (problem) this.error = `${problem} — input: ${engine.inputName} / audio: ${engine.state}`
       if (raw.length < MIN_RECORDING_SEC * engine.sampleRate) return
-      t.sample = {
-        raw,
-        sampleRate: engine.sampleRate,
-        trimStart: 0,
-        trimEnd: raw.length,
-        fx: { ...DEFAULT_FX },
-      }
-      this.pushSample(t)
-      // A finished base recording starts looping right away.
-      if (id === BASE_ID && !this.playing) this.togglePlay()
+      this.assignSample(sc, t, raw)
       return
     }
 
@@ -271,6 +352,203 @@ class Studio {
     } catch (e) {
       this.recordingId = null
       this.error = `Microphone unavailable: ${String(e)}`
+    }
+  }
+
+  /** Make a recording or a file the sound of a track. */
+  private assignSample(sc: Scene, t: Track, raw: Float32Array) {
+    t.sample = {
+      raw,
+      sampleRate: this.engine!.sampleRate,
+      trimStart: 0,
+      trimEnd: raw.length,
+      fx: { ...DEFAULT_FX },
+    }
+    this.pushSample(sc, t)
+    // A finished base starts looping right away.
+    if (t.id === BASE_ID && !this.playing) this.togglePlay()
+  }
+
+  // --- Projects ----------------------------------------------------------
+
+  /** Everything worth keeping, as plain data. */
+  private exportProject(): Project {
+    return {
+      sceneId: this.sceneId,
+      scenes: this.scenes.map((sc) => ({
+        id: sc.id,
+        selectedId: sc.selectedId,
+        tracks: sc.tracks.map((t) => ({
+          id: t.id,
+          name: t.name,
+          mute: t.mute,
+          solo: t.solo,
+          hits: [...t.hits],
+          sample: t.sample && {
+            raw: t.sample.raw,
+            sampleRate: t.sample.sampleRate,
+            trimStart: t.sample.trimStart,
+            trimEnd: t.sample.trimEnd,
+            fx: { ...t.sample.fx },
+          },
+        })),
+      })),
+    }
+  }
+
+  async saveProject() {
+    if (this.isEmpty) return
+    const now = new Date()
+    const pad = (n: number) => String(n).padStart(2, '0')
+    const name = `DrumBox ${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}-${pad(now.getMinutes())}.drumbox`
+    try {
+      const saved = await saveFile(encodeProject(this.exportProject()), name)
+      if (saved) this.showNotice(`Saved ${saved}`)
+    } catch (e) {
+      this.error = `Could not save: ${e instanceof Error ? e.message : e}`
+    }
+  }
+
+  /** Ask for a project file and open it. Call straight from a click or key press. */
+  async pickProject() {
+    const file = await pickFile()
+    if (file) await this.openProject(file)
+  }
+
+  async openProject(file: File) {
+    const engine = this.engine
+    if (!engine) {
+      this.error = 'Tap to start first, then open the project'
+      return
+    }
+    if (this.recordingId) {
+      this.error = 'Finish recording first'
+      return
+    }
+    let project: Project
+    try {
+      project = await this.atEngineRate(await decodeProject(new Uint8Array(await file.arrayBuffer())), engine)
+    } catch (e) {
+      this.error = `Could not open ${file.name}: ${e instanceof Error ? e.message : e}`
+      return
+    }
+    if (!this.isEmpty && !confirm(`Replace the current project with ${file.name}?`)) return
+    this.applyProject(project)
+    this.showNotice(`Opened ${file.name}`)
+  }
+
+  /** A project saved at another sample rate: convert its recordings, and the frame positions that go with them. */
+  private async atEngineRate(project: Project, engine: AudioEngine): Promise<Project> {
+    const converted = new Map<Float32Array, Float32Array>()
+    for (const sc of project.scenes) {
+      // Hits are frames of the base recording, so they scale with the base's rate.
+      const baseRate = sc.tracks[0].sample?.sampleRate ?? engine.sampleRate
+      for (const t of sc.tracks) {
+        t.hits = t.hits.map((h) => (h * engine.sampleRate) / baseRate)
+        const s = t.sample
+        if (!s || s.sampleRate === engine.sampleRate) continue
+        const factor = engine.sampleRate / s.sampleRate
+        let raw = converted.get(s.raw)
+        if (!raw) {
+          raw = await engine.resampleToEngineRate(s.raw, s.sampleRate)
+          converted.set(s.raw, raw)
+        }
+        t.sample = {
+          ...s,
+          raw,
+          sampleRate: engine.sampleRate,
+          trimStart: Math.round(s.trimStart * factor),
+          trimEnd: Math.min(raw.length, Math.round(s.trimEnd * factor)),
+        }
+      }
+    }
+    return project
+  }
+
+  /** Replace everything with a loaded project. It starts stopped, with INPUT off. */
+  private applyProject(project: Project) {
+    const engine = this.engine!
+    if (this.editingId) this.closeEditor()
+    this.stopTransport()
+    this.inputOn = false
+    engine.setInput(false)
+    engine.reset()
+    this.pendingPush.clear()
+
+    this.scenes = project.scenes.map((sc) => ({
+      id: sc.id,
+      selectedId: sc.selectedId,
+      tracks: sc.tracks.map((t) => ({
+        ...t,
+        sample: t.sample && { ...t.sample, fx: { ...t.sample.fx } },
+      })),
+    }))
+    this.sceneId = project.sceneId
+    this.pressed = {}
+    this.deleting = {}
+    this.flashes = {}
+    this.position = null
+    // Numbering carries on after the highest number in the file.
+    const highest = (prefix: string, ids: string[]) =>
+      ids.reduce((m, id) => (id.startsWith(prefix) && /^\d+$/.test(id.slice(1)) ? Math.max(m, Number(id.slice(1))) : m), 0)
+    this.nextNumber = highest('t', this.scenes.flatMap((sc) => sc.tracks.map((t) => t.id))) + 1
+    this.nextScene = Math.max(2, highest('s', this.scenes.map((sc) => sc.id)) + 1)
+
+    for (const sc of this.scenes) {
+      // The base first: it also places the other tracks' hits.
+      for (const t of sc.tracks) if (t.sample) this.pushSample(sc, t)
+      this.pushAudible(sc)
+    }
+    engine.selectScene(this.sceneId)
+  }
+
+  private showNotice(message: string) {
+    this.notice = message
+    setTimeout(() => {
+      if (this.notice === message) this.notice = null
+    }, 3000)
+  }
+
+  /** Dropped audio files: the first becomes the base if there is none yet; every other file becomes a new track. */
+  async importFiles(files: File[]) {
+    const engine = this.engine
+    if (!engine) {
+      this.error = 'Tap to start first, then drop the file'
+      return
+    }
+    if (this.recordingId) {
+      this.error = 'Finish recording first'
+      return
+    }
+    // A project file replaces the whole project; anything dropped with it is ignored.
+    const project = files.find((f) => f.name.toLowerCase().endsWith('.drumbox'))
+    if (project) {
+      await this.openProject(project)
+      return
+    }
+    for (const file of files) {
+      try {
+        const raw = await engine.decodeFile(file)
+        if (raw.length > MAX_IMPORT_SEC * engine.sampleRate) {
+          this.error = `${file.name} is longer than ${MAX_IMPORT_SEC} s`
+          continue
+        }
+        if (raw.length < MIN_RECORDING_SEC * engine.sampleRate) {
+          this.error = `${file.name} is empty`
+          continue
+        }
+        const sc = this.scene
+        if (!this.hasBase) {
+          this.assignSample(sc, this.base, raw)
+        } else {
+          this.addTrack()
+          const t = this.tracks[this.tracks.length - 1]
+          t.name = trackNameFor(file.name, t.name)
+          this.assignSample(sc, t, raw)
+        }
+      } catch {
+        this.error = `Could not read ${file.name}`
+      }
     }
   }
 
@@ -301,11 +579,15 @@ class Studio {
   }
 
   setTrim(id: TrackId, trimStart: number, trimEnd: number) {
-    const t = this.find(id)
+    this.trim(this.scene, id, trimStart, trimEnd)
+  }
+
+  private trim(sc: Scene, id: TrackId, trimStart: number, trimEnd: number) {
+    const t = sc.tracks.find((x) => x.id === id)
     if (!t?.sample) return
     t.sample.trimStart = trimStart
     t.sample.trimEnd = trimEnd
-    this.schedulePush(id)
+    this.schedulePush(sc, id)
   }
 
   setReverse(id: TrackId, reverse: boolean) {
@@ -313,7 +595,7 @@ class Studio {
     if (!t?.sample || t.sample.fx.reverse === reverse) return
     if (id === BASE_ID) {
       // Mirror the hits inside the loop so each keeps its place in time while the audio under it flips.
-      const { start, end } = this.baseRange()
+      const { start, end } = this.baseRange(this.scene)
       for (const other of this.tracks) {
         other.hits = other.hits.map((h) =>
           h >= start && h < end ? Math.max(start, start + end - 1 - h) : h,
@@ -321,14 +603,14 @@ class Studio {
       }
     }
     t.sample.fx.reverse = reverse
-    this.schedulePush(id)
+    this.schedulePush(this.scene, id)
   }
 
   setFx(id: TrackId, key: FxKnob, value: number) {
     const t = this.find(id)
     if (!t?.sample) return
     t.sample.fx[key] = value
-    this.schedulePush(id)
+    this.schedulePush(this.scene, id)
   }
 
   /**
@@ -337,7 +619,8 @@ class Studio {
    * Other tracks: play the sound once from the start.
    */
   preview(id: TrackId) {
-    if (!this.engine) return
+    // Not while recording: the loop would leak into the microphone, and a base tap would restart it.
+    if (!this.engine || this.recordingId) return
     if (id === BASE_ID) {
       this.engine.tapBase()
       this.playing = true
@@ -356,30 +639,33 @@ class Studio {
   // --- Engine sync -------------------------------------------------------
 
   /** Coalesce rapid edits (slider drags) into one render per animation frame. */
-  private schedulePush(id: TrackId) {
-    this.pendingPush.add(id)
+  private schedulePush(sc: Scene, id: TrackId) {
+    this.pendingPush.set(`${sc.id}/${id}`, [sc.id, id])
     if (this.pushFrame) return
     this.pushFrame = requestAnimationFrame(() => {
       this.pushFrame = 0
-      for (const pid of this.pendingPush) {
-        const t = this.find(pid)
-        if (t) this.pushSample(t)
+      for (const [sceneId, trackId] of this.pendingPush.values()) {
+        const target = this.sceneById(sceneId)
+        const t = target?.tracks.find((x) => x.id === trackId)
+        if (target && t) this.pushSample(target, t)
       }
       this.pendingPush.clear()
     })
   }
 
-  private pushSample(t: Track) {
+  private pushSample(sc: Scene, t: Track) {
     const engine = this.engine
     if (!engine) return
     // Svelte does not proxy typed arrays, so reading the raw buffer here is cheap.
     const buffer = t.sample ? renderSample(t.sample) : null
     if (t.id === BASE_ID) {
-      engine.setBase(buffer)
+      engine.setBase(sc.id, buffer)
       // The loop moved inside the raw recording: re-place every track's hits.
-      for (const other of this.tracks) if (other.id !== BASE_ID) engine.setHits(other.id, this.loopHits(other))
+      for (const other of sc.tracks) {
+        if (other.id !== BASE_ID) engine.setHits(sc.id, other.id, this.loopHits(sc, other))
+      }
     } else {
-      engine.setSample(t.id, buffer)
+      engine.setSample(sc.id, t.id, buffer)
     }
   }
 }
@@ -397,6 +683,25 @@ function recordingProblem(raw: Float32Array, sampleRate: number): string | null 
 
 function newTrack(id: TrackId, name: string): Track {
   return { id, name, sample: null, hits: [], mute: false, solo: false }
+}
+
+/** The file name without its extension, as a track name. */
+function trackNameFor(fileName: string, fallback: string): string {
+  const name = fileName.replace(/\.[^.]*$/, '').replace(/\s+/g, ' ').trim().slice(0, MAX_NAME_LENGTH)
+  return name || fallback
+}
+
+function newScene(id: SceneId): Scene {
+  return { id, tracks: [newTrack(BASE_ID, 'BASE')], selectedId: BASE_ID }
+}
+
+/** A copy that shares the recording (never modified) but not the edits or hits. */
+function cloneTrack(t: Track): Track {
+  return {
+    ...t,
+    sample: t.sample ? { ...t.sample, fx: { ...t.sample.fx } } : null,
+    hits: [...t.hits],
+  }
 }
 
 export const studio = new Studio()

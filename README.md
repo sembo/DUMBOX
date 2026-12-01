@@ -7,6 +7,28 @@ on a track while the loop runs and the hit lands where you pressed. Hold Delete 
 the hits you hear. Hits are only placed while INPUT is on; turn it off to practise.
 No piano roll — each track only has an LED that lights when it sounds.
 
+## Scenes
+
+A scene is one screen of tracks. DUP (next to INPUT) copies the current scene to a new last scene
+and switches to it. The scene buttons under the top bar switch scenes at once: the new scene plays
+from the playhead position the old one had reached. Each scene has its own tracks, hits, Mute/Solo
+and selection. Samples are shared between a scene and its copies; editing a track in one scene
+does not change the other. Scenes cannot be switched while recording or editing.
+
+## Projects
+
+The ⋯ menu has PROJECT: SAVE and OPEN (also Cmd/Ctrl+S and Cmd/Ctrl+O). A project is one `.drumbox`
+file: a ZIP with `project.json` (scenes, tracks, names, hits, trim and effect settings, Mute/Solo)
+and one WAV per recording (32-bit float, mono). A recording shared by duplicated scenes is stored
+once. Opening replaces the current project after a confirmation, and starts stopped with INPUT off.
+You can also drop a `.drumbox` file on the window. On a phone, SAVE opens the share sheet.
+Projects saved at another sample rate are converted when opened.
+
+## Audio files
+
+Drop an audio file on the window. With no base yet it becomes the base loop; otherwise each file
+becomes a new track named after the file. Files are mixed down to mono and limited to 60 seconds.
+
 ## Keys
 
 Keys act on the selected track (the one last touched).
@@ -15,9 +37,11 @@ Keys act on the selected track (the one last touched).
 | --- | --- |
 | Space | Hit the selected track (base selected: start/stop the loop). In a track editor: play the sound once from the start. In the base editor: see below |
 | Delete (hold) | Erase the selected track's hits |
-| R | Start / stop recording |
+| R | Start / stop recording (in the editor: re-record that track) |
+| S / M | Solo / Mute the selected track |
 | E | Open / close the editor |
 | Esc | Input mode on / off |
+| Up / Down | Select the track above / below |
 | Enter | Start / stop the loop |
 
 The base editor keeps the loop playing. Space (or its play button) restarts the loop from the
@@ -45,5 +69,6 @@ Microphone access needs HTTPS (or localhost), so test on iPhone from the deploye
   - `AudioEngine.ts` — main-thread facade
 - `src/app/studio.svelte.ts` — app state and actions; the only place that talks to the engine
 - `src/app/keyboard.ts` — key bindings
+- `src/project/` — the project file: `project.ts` (format), `zip.ts`, `wav.ts`, `files.ts` (save / pick a file)
 - `src/ui/` — Svelte components
 - `src/app.css` — design tokens (colors, sizes)

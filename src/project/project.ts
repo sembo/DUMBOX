@@ -1,0 +1,172 @@
+// The project file: one ZIP holding project.json (structure, names, hits, edits) and one WAV per recording.
+// Platform neutral on purpose, so a native version can read and write the same files.
+// Hit positions are frames of the base's raw recording (not of the trimmed loop), at the recording's own sample rate.
+
+import { DEFAULT_FX, BASE_ID, type FxParams } from '../engine/types'
+import { decodeWav, encodeWav } from './wav'
+import { readZip, writeZip, type ZipEntry } from './zip'
+
+export interface ProjectSample {
+  raw: Float32Array
+  sampleRate: number
+  trimStart: number
+  trimEnd: number
+  fx: FxParams
+}
+
+export interface ProjectTrack {
+  id: string
+  name: string
+  mute: boolean
+  solo: boolean
+  hits: number[]
+  sample: ProjectSample | null
+}
+
+export interface ProjectScene {
+  id: string
+  selectedId: string
+  tracks: ProjectTrack[]
+}
+
+export interface Project {
+  sceneId: string
+  scenes: ProjectScene[]
+}
+
+const FORMAT = 'drumbox-project'
+/** Raise when the file layout changes in a way older readers cannot handle. */
+const VERSION = 1
+
+export function encodeProject(project: Project): Uint8Array {
+  const audio: ZipEntry[] = []
+  const fileOf = new Map<Float32Array, string>()
+  // A recording shared by several scenes (a duplicated scene) is stored once.
+  const store = (s: ProjectSample): string => {
+    let file = fileOf.get(s.raw)
+    if (!file) {
+      file = `audio/${String(fileOf.size + 1).padStart(3, '0')}.wav`
+      fileOf.set(s.raw, file)
+      audio.push({ name: file, data: encodeWav(s.raw, s.sampleRate) })
+    }
+    return file
+  }
+
+  const doc = {
+    format: FORMAT,
+    version: VERSION,
+    sceneId: project.sceneId,
+    scenes: project.scenes.map((sc) => ({
+      id: sc.id,
+      selectedId: sc.selectedId,
+      tracks: sc.tracks.map((t) => ({
+        id: t.id,
+        name: t.name,
+        mute: t.mute,
+        solo: t.solo,
+        hits: [...t.hits],
+        sample: t.sample && {
+          file: store(t.sample),
+          trimStart: t.sample.trimStart,
+          trimEnd: t.sample.trimEnd,
+          fx: { ...t.sample.fx },
+        },
+      })),
+    })),
+  }
+  const json = new TextEncoder().encode(JSON.stringify(doc, null, 1))
+  return writeZip([{ name: 'project.json', data: json }, ...audio])
+}
+
+type Json = Record<string, unknown>
+
+function fail(message: string): never {
+  throw new Error(message)
+}
+function obj(v: unknown, what: string): Json {
+  return typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Json) : fail(`${what} is missing`)
+}
+function list(v: unknown, what: string): unknown[] {
+  return Array.isArray(v) ? v : fail(`${what} is missing`)
+}
+function text(v: unknown, what: string): string {
+  return typeof v === 'string' && v ? v : fail(`${what} is missing`)
+}
+function number(v: unknown, what: string): number {
+  return typeof v === 'number' && Number.isFinite(v) ? v : fail(`${what} is not a number`)
+}
+
+/** Settings from a file, with anything missing or invalid replaced by the default (older files lack newer effects). */
+function readFx(v: unknown): FxParams {
+  const saved = typeof v === 'object' && v !== null ? (v as Json) : {}
+  const fx: Record<string, number | boolean> = { ...DEFAULT_FX }
+  for (const [key, fallback] of Object.entries(DEFAULT_FX)) {
+    const value = saved[key]
+    if (typeof value === typeof fallback && (typeof value !== 'number' || Number.isFinite(value))) fx[key] = value as number | boolean
+  }
+  return fx as unknown as FxParams
+}
+
+export async function decodeProject(bytes: Uint8Array): Promise<Project> {
+  let files: Map<string, Uint8Array>
+  try {
+    files = await readZip(bytes)
+  } catch (e) {
+    throw new Error(`not a DrumBox project (${e instanceof Error ? e.message : e})`)
+  }
+  const jsonBytes = files.get('project.json') ?? fail('not a DrumBox project (no project.json)')
+  let doc: Json
+  try {
+    doc = obj(JSON.parse(new TextDecoder().decode(jsonBytes)), 'project')
+  } catch {
+    throw new Error('project.json is damaged')
+  }
+  if (doc.format !== FORMAT) fail('not a DrumBox project')
+  if (number(doc.version, 'version') > VERSION) fail('made by a newer version of DrumBox')
+
+  const recordings = new Map<string, { samples: Float32Array; sampleRate: number }>()
+  const recording = (file: string) => {
+    let r = recordings.get(file)
+    if (!r) {
+      const bytes = files.get(file) ?? fail(`${file} is missing`)
+      r = decodeWav(bytes)
+      recordings.set(file, r)
+    }
+    return r
+  }
+
+  const scenes: ProjectScene[] = list(doc.scenes, 'scenes').map((rawScene) => {
+    const sc = obj(rawScene, 'scene')
+    const tracks: ProjectTrack[] = list(sc.tracks, 'tracks').map((rawTrack) => {
+      const t = obj(rawTrack, 'track')
+      let sample: ProjectSample | null = null
+      if (t.sample) {
+        const s = obj(t.sample, 'sample')
+        const { samples, sampleRate } = recording(text(s.file, 'sample file'))
+        const trimStart = Math.min(Math.max(0, Math.round(number(s.trimStart, 'trimStart'))), samples.length - 1)
+        const trimEnd = Math.min(Math.max(trimStart + 1, Math.round(number(s.trimEnd, 'trimEnd'))), samples.length)
+        sample = { raw: samples, sampleRate, trimStart, trimEnd, fx: readFx(s.fx) }
+      }
+      return {
+        id: text(t.id, 'track id'),
+        name: text(t.name, 'track name'),
+        mute: t.mute === true,
+        solo: t.solo === true,
+        hits: list(t.hits ?? [], 'hits').map((h) => number(h, 'hit')),
+        sample,
+      }
+    })
+    if (tracks[0]?.id !== BASE_ID) fail('a scene does not start with the base')
+    if (new Set(tracks.map((t) => t.id)).size !== tracks.length) fail('a scene has two tracks with the same id')
+    const selected = typeof sc.selectedId === 'string' ? sc.selectedId : BASE_ID
+    return {
+      id: text(sc.id, 'scene id'),
+      selectedId: tracks.some((t) => t.id === selected) ? selected : BASE_ID,
+      tracks,
+    }
+  })
+  if (scenes.length === 0) fail('the project has no scenes')
+  if (new Set(scenes.map((s) => s.id)).size !== scenes.length) fail('two scenes have the same id')
+  const sceneId = typeof doc.sceneId === 'string' && scenes.some((s) => s.id === doc.sceneId) ? doc.sceneId : scenes[0].id
+  return { sceneId, scenes }
+}

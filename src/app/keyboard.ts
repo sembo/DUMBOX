@@ -9,7 +9,16 @@ type Action = () => void | (() => void)
 /** Keys held down right now, with their release actions. */
 const held = new Map<string, () => void>()
 
-function actionFor(code: string): Action | null {
+/** Keys that keep acting while held down. */
+const REPEATABLE = new Set(['ArrowUp', 'ArrowDown'])
+
+/** True while the player is typing into a text field (renaming a track): the keys are theirs then. */
+function isTyping(e: KeyboardEvent): boolean {
+  const t = e.target
+  return t instanceof HTMLTextAreaElement || (t instanceof HTMLInputElement && t.type === 'text')
+}
+
+function actionFor(code: string, e: KeyboardEvent): Action | null {
   const editing = studio.editingId
   const id = studio.selectedId
 
@@ -33,8 +42,17 @@ function actionFor(code: string): Action | null {
         return () => studio.deleteEnd(id)
       }
     case 'KeyR':
-      // While something is recording, R stops it, whichever track is selected.
-      return editing ? null : () => void studio.toggleRecord(studio.recordingId ?? id)
+      // While something is recording, R stops it, whichever track is selected. In the editor it records that track.
+      return () => void studio.toggleRecord(studio.recordingId ?? editing ?? id)
+    case 'ArrowUp': // the stack grows upward, so up is the next track
+    case 'ArrowDown':
+      // A focused slider keeps its own arrow keys.
+      if (editing || e.target instanceof HTMLInputElement) return null
+      return () => studio.moveSelection(code === 'ArrowUp' ? 1 : -1)
+    case 'KeyS':
+      return () => studio.toggleSolo(id)
+    case 'KeyM':
+      return () => studio.toggleMute(id)
     case 'KeyE':
       return () => (editing ? studio.closeEditor() : studio.openEditor(id))
     case 'Escape':
@@ -45,19 +63,27 @@ function actionFor(code: string): Action | null {
 }
 
 export function keyDown(e: KeyboardEvent) {
-  // Leave browser shortcuts such as Cmd+R alone.
-  if (!studio.engine || e.metaKey || e.ctrlKey || e.altKey) return
-  const action = actionFor(e.code)
+  // Cmd/Ctrl+S saves the project and Cmd/Ctrl+O opens one.
+  if (studio.engine && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && (e.code === 'KeyS' || e.code === 'KeyO')) {
+    e.preventDefault()
+    if (e.repeat) return
+    if (e.code === 'KeyS') void studio.saveProject()
+    else void studio.pickProject()
+    return
+  }
+  // Leave other browser shortcuts such as Cmd+R alone.
+  if (!studio.engine || e.metaKey || e.ctrlKey || e.altKey || isTyping(e)) return
+  const action = actionFor(e.code, e)
   if (!action) return
   // Also stops a focused button or slider from reacting to the key.
   e.preventDefault()
-  if (e.repeat || held.has(e.code)) return
+  if ((e.repeat && !REPEATABLE.has(e.code)) || held.has(e.code)) return
   const release = action()
   if (release) held.set(e.code, release)
 }
 
 export function keyUp(e: KeyboardEvent) {
-  if (!studio.engine) return
+  if (!studio.engine || isTyping(e)) return
   // Some browsers click a focused button when Space is released.
   if (e.code === 'Space') e.preventDefault()
   held.get(e.code)?.()

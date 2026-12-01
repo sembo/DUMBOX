@@ -1,7 +1,7 @@
 // Runs on the audio thread. Plays the base loop and triggers track samples sample-accurately.
 // Owns the live hit lists while playing; reports changes back with 'hits' events.
 
-import { BASE_ID, type EngineCommand, type EngineEvent, type TrackId } from '../types'
+import { BASE_ID, INITIAL_SCENE, type EngineCommand, type EngineEvent, type SceneId, type TrackId } from '../types'
 
 /** A second tap sooner than this restarts the loop instead of ending it. */
 const MIN_TAPPED_LOOP_SEC = 0.05
@@ -16,10 +16,20 @@ interface TrackState {
   audible: boolean
 }
 
+interface SceneState {
+  base: Float32Array | null
+  baseAudible: boolean
+  tracks: Map<TrackId, TrackState>
+}
+
+function newScene(): SceneState {
+  return { base: null, baseAudible: true, tracks: new Map() }
+}
+
 class SequencerProcessor extends AudioWorkletProcessor {
-  private base: Float32Array | null = null
-  private baseAudible = true
-  private tracks = new Map<TrackId, TrackState>()
+  /** Every scene is kept here; only the active one is played. Playhead, input mode and latency are shared. */
+  private scenes = new Map<SceneId, SceneState>([[INITIAL_SCENE, newScene()]])
+  private activeId: SceneId = INITIAL_SCENE
   private playing = false
   private inputEnabled = false
   private playhead = 0
@@ -46,11 +56,37 @@ class SequencerProcessor extends AudioWorkletProcessor {
     this.port.postMessage(ev)
   }
 
-  private track(id: TrackId): TrackState {
-    let t = this.tracks.get(id)
+  private sceneOf(id: SceneId): SceneState {
+    let s = this.scenes.get(id)
+    if (!s) {
+      s = newScene()
+      this.scenes.set(id, s)
+    }
+    return s
+  }
+
+  // The active scene, so the playing code reads the same as for a single scene.
+  private get scene(): SceneState {
+    return this.sceneOf(this.activeId)
+  }
+  private get base(): Float32Array | null {
+    return this.scene.base
+  }
+  private set base(buffer: Float32Array | null) {
+    this.scene.base = buffer
+  }
+  private get baseAudible(): boolean {
+    return this.scene.baseAudible
+  }
+  private get tracks(): Map<TrackId, TrackState> {
+    return this.scene.tracks
+  }
+
+  private track(id: TrackId, scene: SceneState = this.scene): TrackState {
+    let t = scene.tracks.get(id)
     if (!t) {
       t = { sample: null, hits: [], voicePos: -1, deleting: false, audible: true }
-      this.tracks.set(id, t)
+      scene.tracks.set(id, t)
     }
     return t
   }
@@ -61,23 +97,49 @@ class SequencerProcessor extends AudioWorkletProcessor {
 
   private handle(cmd: EngineCommand) {
     switch (cmd.type) {
-      case 'setBase':
-        this.base = cmd.buffer
-        if (this.loopLen > 0) this.playhead %= this.loopLen
-        else this.playhead = 0
+      case 'setBase': {
+        const sc = this.sceneOf(cmd.scene)
+        sc.base = cmd.buffer
+        if (sc === this.scene) {
+          if (this.loopLen > 0) this.playhead %= this.loopLen
+          else this.playhead = 0
+        }
         break
+      }
       case 'setSample': {
-        const t = this.track(cmd.id)
+        const t = this.track(cmd.id, this.sceneOf(cmd.scene))
         t.sample = cmd.buffer
         t.voicePos = -1
         break
       }
       case 'setHits':
-        this.track(cmd.id).hits = cmd.hits.slice()
+        this.track(cmd.id, this.sceneOf(cmd.scene)).hits = cmd.hits.slice()
         break
       case 'removeTrack':
-        if (this.auditionId === cmd.id) this.auditionId = null
-        this.tracks.delete(cmd.id)
+        if (cmd.scene === this.activeId && this.auditionId === cmd.id) this.auditionId = null
+        this.sceneOf(cmd.scene).tracks.delete(cmd.id)
+        break
+      case 'reset':
+        this.scenes = new Map([[INITIAL_SCENE, newScene()]])
+        this.activeId = INITIAL_SCENE
+        this.playing = false
+        this.playhead = 0
+        this.tapElapsed = null
+        this.auditionId = null
+        break
+      case 'dupScene': {
+        const from = this.sceneOf(cmd.from)
+        const copy = newScene()
+        copy.base = from.base
+        copy.baseAudible = from.baseAudible
+        for (const [id, t] of from.tracks) {
+          copy.tracks.set(id, { ...t, hits: t.hits.slice(), voicePos: -1, deleting: false })
+        }
+        this.scenes.set(cmd.to, copy)
+        break
+      }
+      case 'selectScene':
+        this.selectScene(cmd.scene)
         break
       case 'play':
         if (this.loopLen > 0) this.playing = true
@@ -94,7 +156,7 @@ class SequencerProcessor extends AudioWorkletProcessor {
         if (t.audible) this.send({ type: 'fired', id: cmd.id })
         if (this.inputEnabled && this.playing && this.loopLen > 0) {
           t.hits.push(mod(this.playhead - this.latency, this.loopLen))
-          this.send({ type: 'hits', id: cmd.id, hits: t.hits.slice() })
+          this.send({ type: 'hits', scene: this.activeId, id: cmd.id, hits: t.hits.slice() })
         }
         break
       }
@@ -107,10 +169,12 @@ class SequencerProcessor extends AudioWorkletProcessor {
       case 'deleteEnd':
         this.track(cmd.id).deleting = false
         break
-      case 'setAudible':
-        this.baseAudible = cmd.audible[BASE_ID] ?? true
-        for (const [id, t] of this.tracks) t.audible = cmd.audible[id] ?? true
+      case 'setAudible': {
+        const sc = this.sceneOf(cmd.scene)
+        sc.baseAudible = cmd.audible[BASE_ID] ?? true
+        for (const [id, t] of sc.tracks) t.audible = cmd.audible[id] ?? true
         break
+      }
       case 'audition':
         this.auditionId = cmd.id
         this.auditionPos = 0
@@ -134,6 +198,20 @@ class SequencerProcessor extends AudioWorkletProcessor {
     }
   }
 
+  /** Switch the played scene. The playhead keeps its place, so the new scene continues from where the old one was. */
+  private selectScene(id: SceneId) {
+    if (id === this.activeId) return
+    // A held Delete belongs to the scene being left.
+    for (const t of this.tracks.values()) t.deleting = false
+    this.auditionId = null
+    this.tapElapsed = null
+    this.activeId = id
+    // Tracks start silent; a tail left from the last visit would sound like a stray hit.
+    for (const t of this.tracks.values()) t.voicePos = -1
+    const len = this.loopLen
+    this.playhead = len > 0 ? this.playhead % len : 0
+  }
+
   private tapBase() {
     const base = this.base
     if (!base || base.length === 0) return
@@ -144,7 +222,7 @@ class SequencerProcessor extends AudioWorkletProcessor {
       this.base = base.subarray(0, heard)
       for (const t of this.tracks.values()) t.hits = t.hits.filter((h) => h < heard)
       this.tapElapsed = null
-      this.send({ type: 'loopEnd', frames: heard })
+      this.send({ type: 'loopEnd', scene: this.activeId, frames: heard })
     } else {
       this.tapElapsed = 0
     }
@@ -181,7 +259,7 @@ class SequencerProcessor extends AudioWorkletProcessor {
           const from = mod(start - this.latency, len)
           const before = t.hits.length
           t.hits = t.hits.filter((h) => windowOffset(h, from, n, len) < 0)
-          if (t.hits.length !== before) this.send({ type: 'hits', id, hits: t.hits.slice() })
+          if (t.hits.length !== before) this.send({ type: 'hits', scene: this.activeId, id, hits: t.hits.slice() })
         } else {
           for (const h of t.hits) {
             const off = windowOffset(h, start, n, len)

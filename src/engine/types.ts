@@ -3,6 +3,11 @@
 
 export type TrackId = string
 
+/** A scene is one screen of tracks. The engine keeps every scene and plays one of them at a time. */
+export type SceneId = string
+
+export const INITIAL_SCENE: SceneId = 's1'
+
 export const BASE_ID: TrackId = 'base'
 
 /** Effect parameters. Every knob is normalized 0..1 so the UI and a future native port stay simple. */
@@ -43,10 +48,16 @@ export interface SampleData {
 
 /** Messages from the main thread to the sequencer worklet. */
 export type EngineCommand =
-  | { type: 'setBase'; buffer: Float32Array | null }
-  | { type: 'setSample'; id: TrackId; buffer: Float32Array | null }
-  | { type: 'setHits'; id: TrackId; hits: number[] }
-  | { type: 'removeTrack'; id: TrackId }
+  | { type: 'setBase'; scene: SceneId; buffer: Float32Array | null }
+  | { type: 'setSample'; scene: SceneId; id: TrackId; buffer: Float32Array | null }
+  | { type: 'setHits'; scene: SceneId; id: TrackId; hits: number[] }
+  | { type: 'removeTrack'; scene: SceneId; id: TrackId }
+  /** Forget every scene and stop; used before a project is loaded. */
+  | { type: 'reset' }
+  /** Copy a scene (samples are shared, hits and flags copied). */
+  | { type: 'dupScene'; from: SceneId; to: SceneId }
+  /** Play another scene from the current playhead position. Performance commands act on the played scene. */
+  | { type: 'selectScene'; scene: SceneId }
   | { type: 'play' }
   | { type: 'stop' }
   | { type: 'trigger'; id: TrackId }
@@ -54,7 +65,7 @@ export type EngineCommand =
   | { type: 'setInput'; enabled: boolean }
   | { type: 'deleteStart'; id: TrackId }
   | { type: 'deleteEnd'; id: TrackId }
-  | { type: 'setAudible'; audible: Record<TrackId, boolean> }
+  | { type: 'setAudible'; scene: SceneId; audible: Record<TrackId, boolean> }
   | { type: 'setLatency'; frames: number }
   /** Play a track's sound once from the start (editor). Never placed on the loop; ignores Mute/Solo. */
   | { type: 'audition'; id: TrackId }
@@ -72,8 +83,8 @@ export type EngineEvent =
   /** A sound was started (scheduled into the output). For the base track: the loop wrapped to its start. */
   | { type: 'fired'; id: TrackId }
   /** The hit list of a track changed inside the engine (recorded or deleted in real time). */
-  | { type: 'hits'; id: TrackId; hits: number[] }
+  | { type: 'hits'; scene: SceneId; id: TrackId; hits: number[] }
   /** Playback position of the watched track, 0..1 through its rendered sample. null = not sounding. */
   | { type: 'position'; id: TrackId; progress: number | null }
   /** A tap shortened the base loop to this many frames of the rendered loop. */
-  | { type: 'loopEnd'; frames: number }
+  | { type: 'loopEnd'; scene: SceneId; frames: number }

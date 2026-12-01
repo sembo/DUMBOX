@@ -2,7 +2,7 @@
 
 import sequencerUrl from './worklets/sequencer.worklet.ts?worker&url'
 import recorderUrl from './worklets/recorder.worklet.ts?worker&url'
-import type { EngineCommand, EngineEvent, TrackId } from './types'
+import type { EngineCommand, EngineEvent, SceneId, TrackId } from './types'
 
 type Listener = (ev: EngineEvent) => void
 
@@ -94,17 +94,26 @@ export class AudioEngine {
 
   // --- Sequencer ---------------------------------------------------------
 
-  setBase(buffer: Float32Array | null) {
-    this.send({ type: 'setBase', buffer })
+  setBase(scene: SceneId, buffer: Float32Array | null) {
+    this.send({ type: 'setBase', scene, buffer })
   }
-  setSample(id: TrackId, buffer: Float32Array | null) {
-    this.send({ type: 'setSample', id, buffer })
+  setSample(scene: SceneId, id: TrackId, buffer: Float32Array | null) {
+    this.send({ type: 'setSample', scene, id, buffer })
   }
-  setHits(id: TrackId, hits: number[]) {
-    this.send({ type: 'setHits', id, hits })
+  setHits(scene: SceneId, id: TrackId, hits: number[]) {
+    this.send({ type: 'setHits', scene, id, hits })
   }
-  removeTrack(id: TrackId) {
-    this.send({ type: 'removeTrack', id })
+  removeTrack(scene: SceneId, id: TrackId) {
+    this.send({ type: 'removeTrack', scene, id })
+  }
+  reset() {
+    this.send({ type: 'reset' })
+  }
+  dupScene(from: SceneId, to: SceneId) {
+    this.send({ type: 'dupScene', from, to })
+  }
+  selectScene(scene: SceneId) {
+    this.send({ type: 'selectScene', scene })
   }
   play() {
     this.send({ type: 'play' })
@@ -124,13 +133,41 @@ export class AudioEngine {
   deleteEnd(id: TrackId) {
     this.send({ type: 'deleteEnd', id })
   }
-  setAudible(audible: Record<TrackId, boolean>) {
-    this.send({ type: 'setAudible', audible })
+  setAudible(scene: SceneId, audible: Record<TrackId, boolean>) {
+    this.send({ type: 'setAudible', scene, audible })
   }
 
   /** 'running' when audio is being processed; anything else means nothing can be recorded or heard. */
   get state(): string {
     return this.ctx.state
+  }
+
+  // --- Files -------------------------------------------------------------
+
+  /** Decode an audio file to mono at the engine's sample rate. Throws if the browser cannot read it. */
+  async decodeFile(file: File): Promise<Float32Array> {
+    const decoded = await this.ctx.decodeAudioData(await file.arrayBuffer())
+    const out = new Float32Array(decoded.length)
+    const channels = decoded.numberOfChannels
+    for (let c = 0; c < channels; c++) {
+      const data = decoded.getChannelData(c)
+      for (let i = 0; i < out.length; i++) out[i] += data[i] / channels
+    }
+    return out
+  }
+
+  /** Convert a recording to this engine's sample rate (a project saved on another device). */
+  async resampleToEngineRate(raw: Float32Array, from: number): Promise<Float32Array> {
+    if (from === this.sampleRate) return raw
+    const length = Math.max(1, Math.round((raw.length * this.sampleRate) / from))
+    const offline = new OfflineAudioContext(1, length, this.sampleRate)
+    const buffer = offline.createBuffer(1, raw.length, from)
+    buffer.copyToChannel(raw as Float32Array<ArrayBuffer>, 0)
+    const source = offline.createBufferSource()
+    source.buffer = buffer
+    source.connect(offline.destination)
+    source.start()
+    return (await offline.startRendering()).getChannelData(0).slice()
   }
 
   // --- Editor ------------------------------------------------------------

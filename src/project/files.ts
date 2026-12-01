@@ -1,0 +1,73 @@
+// Getting a project file out of and into the browser.
+
+/** Phones and tablets: their file picker and download handling differ from a desktop browser. */
+function isTouchDevice(): boolean {
+  return /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+}
+
+type SaveHandle = { name: string; createWritable(): Promise<{ write(data: Uint8Array): Promise<void>; close(): Promise<void> }> }
+type SavePicker = (options: object) => Promise<SaveHandle>
+
+const isCancel = (e: unknown) => e instanceof DOMException && e.name === 'AbortError'
+
+/** Save a file the best way the browser allows. Returns the file name used, or null if the player cancelled. */
+export async function saveFile(bytes: Uint8Array, name: string): Promise<string | null> {
+  // Desktop Chrome: a real "Save as" dialog.
+  const picker = (window as unknown as { showSaveFilePicker?: SavePicker }).showSaveFilePicker
+  if (picker) {
+    try {
+      const handle = await picker({
+        suggestedName: name,
+        types: [{ description: 'DrumBox project', accept: { 'application/octet-stream': ['.drumbox'] } }],
+      })
+      const writable = await handle.createWritable()
+      await writable.write(bytes)
+      await writable.close()
+      return handle.name
+    } catch (e) {
+      if (isCancel(e)) return null
+      // Anything else: fall back to a plain download.
+    }
+  }
+
+  const file = new File([new Uint8Array(bytes)], name, { type: 'application/octet-stream' })
+  // Phones: the share sheet can save to Files or AirDrop; a plain download is unreliable in a home-screen app.
+  if (isTouchDevice() && navigator.canShare?.({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file] })
+      return name
+    } catch (e) {
+      if (isCancel(e)) return null
+    }
+  }
+
+  const url = URL.createObjectURL(file)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = name
+  document.body.append(link)
+  link.click()
+  link.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 10_000)
+  return name
+}
+
+/** Ask for a project file. Must be called straight from a click or key press. Resolves to null if cancelled. */
+export function pickFile(): Promise<File | null> {
+  return new Promise((resolve) => {
+    const input = document.createElement('input')
+    input.type = 'file'
+    input.hidden = true
+    // Phones grey out files whose extension they do not know, so do not filter there.
+    if (!isTouchDevice()) input.accept = '.drumbox'
+    const done = (file: File | null) => {
+      input.remove()
+      resolve(file)
+    }
+    input.addEventListener('change', () => done(input.files?.[0] ?? null))
+    input.addEventListener('cancel', () => done(null))
+    // Some browsers (Safari) ignore click() on an input that is not in the page.
+    document.body.append(input)
+    input.click()
+  })
+}

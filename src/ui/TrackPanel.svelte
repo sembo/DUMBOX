@@ -11,6 +11,39 @@
   const hasSample = $derived(track.sample !== null)
   const selected = $derived(studio.selectedId === track.id)
 
+  let panel: HTMLElement
+  // Keep the selected track in view when the arrow keys move it.
+  $effect(() => {
+    if (selected) panel?.scrollIntoView({ block: 'nearest' })
+  })
+
+  // Renaming: double-click (or double-tap) the name.
+  let renaming = $state(false)
+  let lastTap = 0
+  function nameTap() {
+    const now = performance.now()
+    if (now - lastTap < 400) {
+      lastTap = 0
+      renaming = true
+    } else {
+      lastTap = now
+    }
+  }
+  function focusAll(input: HTMLInputElement) {
+    input.focus()
+    input.select()
+  }
+  function commitName(input: HTMLInputElement) {
+    if (!renaming) return
+    renaming = false
+    studio.rename(track.id, input.value)
+  }
+  function nameKey(e: KeyboardEvent) {
+    if (e.isComposing) return
+    if (e.key === 'Enter') commitName(e.currentTarget as HTMLInputElement)
+    else if (e.key === 'Escape') renaming = false
+  }
+
   // Touching anything in the panel selects the track, except the button that removes it.
   function panelDown(e: PointerEvent) {
     if (!(e.target as Element).closest('.remove')) studio.select(track.id)
@@ -33,6 +66,7 @@
 </script>
 
 <section
+  bind:this={panel}
   class="panel"
   class:base={isBase}
   class:selected
@@ -41,7 +75,22 @@
 >
   <header>
     <Led count={studio.flashes[track.id] ?? 0} on={recording} color={recording ? 'var(--rec)' : 'var(--led)'} />
-    <span class="name">{track.name}</span>
+    {#if renaming}
+      <input
+        class="rename"
+        type="text"
+        maxlength="16"
+        aria-label="Track name"
+        value={track.name}
+        use:focusAll
+        onkeydown={nameKey}
+        onblur={(e) => commitName(e.currentTarget)}
+      />
+    {:else}
+      <!-- A pointer gesture with no keyboard equivalent, so it is not exposed as a control. -->
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <span class="name" title="Double-click to rename" onpointerup={nameTap}>{track.name}</span>
+    {/if}
     {#if !isBase}
       <button class="remove" aria-label="Remove {track.name}" onclick={() => studio.removeTrack(track.id)}>
         <Icon name="close" size={14} />
@@ -117,6 +166,21 @@
     font-size: 12px;
     letter-spacing: 0.12em;
     color: var(--text-dim);
+  }
+  .rename {
+    width: 14ch;
+    min-width: 0;
+    /* Same footprint as the label, so the panel does not grow while editing. */
+    margin: -4px 0;
+    padding: 3px 6px;
+    font: inherit;
+    font-size: 12px;
+    letter-spacing: 0.12em;
+    color: var(--text);
+    background: var(--btn);
+    border: 1px solid var(--text-dim);
+    border-radius: 6px;
+    outline: none;
   }
   .remove {
     width: 32px;
