@@ -24,6 +24,17 @@ three beats divide the loop evenly, so the click always stays with the loop. Cha
 the base (trim, pitch, or the tap in the base editor) and the tempo follows. While the loop is
 stopped the click keeps going at the same tempo. The on/off state is not saved in the project.
 
+## MIDI keyboard
+
+In Chrome (and other Chromium browsers; not Safari or iPhone), press CONNECT in the ⋯ menu's MIDI
+row and allow MIDI once; after that it connects by itself. A key plays the **selected** track's
+sample at that pitch: middle C (note 60) plays it unchanged, other keys play it faster or slower
+(pitch and length change together, like PITCH). Up to 8 notes sound at once per track. Velocity sets
+the volume. The sample plays to its end whatever the key does. With INPUT on, the notes you play are
+placed on the loop with their pitch and velocity, like button presses; Delete erases them as usual.
+The base has no notes to play: select a track that has a sound (the menu's MIDI row shows the last key
+and where it went, so you can tell whether keys arrive).
+
 ## Projects
 
 The ⋯ menu has PROJECT: SAVE and OPEN (also Cmd/Ctrl+S and Cmd/Ctrl+O). A project is one `.drumbox`

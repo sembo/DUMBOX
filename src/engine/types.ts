@@ -8,6 +8,20 @@ export type SceneId = string
 
 export const INITIAL_SCENE: SceneId = 's1'
 
+/** The note at which a sample plays at its own pitch (middle C). Other notes play it faster or slower. */
+export const ROOT_NOTE = 60
+/** MIDI velocity (1..127) of a hit that has none, such as a button press. Full volume. */
+export const DEFAULT_VELOCITY = 127
+
+/** One placed note. `at` is a frame: of the loop in the engine, of the base's raw recording in the app. */
+export interface Hit {
+  at: number
+  /** MIDI note number, 0..127. */
+  note: number
+  /** MIDI velocity, 1..127. */
+  vel: number
+}
+
 export const BASE_ID: TrackId = 'base'
 
 /** Effect parameters. Every knob is normalized 0..1 so the UI and a future native port stay simple. */
@@ -50,7 +64,7 @@ export interface SampleData {
 export type EngineCommand =
   | { type: 'setBase'; scene: SceneId; buffer: Float32Array | null }
   | { type: 'setSample'; scene: SceneId; id: TrackId; buffer: Float32Array | null }
-  | { type: 'setHits'; scene: SceneId; id: TrackId; hits: number[] }
+  | { type: 'setHits'; scene: SceneId; id: TrackId; hits: Hit[] }
   | { type: 'removeTrack'; scene: SceneId; id: TrackId }
   /** Forget every scene and stop; used before a project is loaded. */
   | { type: 'reset' }
@@ -60,8 +74,9 @@ export type EngineCommand =
   | { type: 'selectScene'; scene: SceneId }
   | { type: 'play' }
   | { type: 'stop' }
-  | { type: 'trigger'; id: TrackId }
-  /** While off, triggers only make sound; while on, they are also placed on the loop. */
+  /** Play a track's sample at the pitch of `note`, as loud as `velocity`. Several notes can sound at once. */
+  | { type: 'noteOn'; id: TrackId; note: number; velocity: number }
+  /** While off, notes only make sound; while on, they are also placed on the loop. */
   | { type: 'setInput'; enabled: boolean }
   | { type: 'deleteStart'; id: TrackId }
   | { type: 'deleteEnd'; id: TrackId }
@@ -87,7 +102,7 @@ export type EngineEvent =
   /** A sound was started (scheduled into the output). For the base track: the loop wrapped to its start. */
   | { type: 'fired'; id: TrackId }
   /** The hit list of a track changed inside the engine (recorded or deleted in real time). */
-  | { type: 'hits'; scene: SceneId; id: TrackId; hits: number[] }
+  | { type: 'hits'; scene: SceneId; id: TrackId; hits: Hit[] }
   /** Playback position of the watched track, 0..1 through its rendered sample. null = not sounding. */
   | { type: 'position'; id: TrackId; progress: number | null }
   /** A tap shortened the base loop to this many frames of the rendered loop. */

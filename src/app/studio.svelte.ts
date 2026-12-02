@@ -2,6 +2,7 @@
 
 import { AudioEngine } from '../engine/AudioEngine'
 import { pitchRatio, renderSample } from '../engine/dsp/effects'
+import { midiAllowed, midiSupported, startMidi } from '../midi/midi'
 import { pickFile, saveFile } from '../project/files'
 import { decodeProject, encodeProject, type Project } from '../project/project'
 import {
@@ -10,6 +11,7 @@ import {
   INITIAL_SCENE,
   type EngineEvent,
   type FxKnob,
+  type Hit,
   type SampleData,
   type SceneId,
   type TrackId,
@@ -20,12 +22,12 @@ export interface Track {
   name: string
   sample: SampleData | null
   /**
-   * Hit positions in frames of the base's raw recording (not of the trimmed loop),
+   * Hits: a note and a velocity, placed at a frame of the base's raw recording (not of the trimmed loop),
    * so trimming or pitching the base keeps every hit locked to the same moment in the base audio.
    * Reversing the base instead keeps the pattern's timing (see setReverse).
    * Hits outside the current trim are kept and come back if the trim is widened.
    */
-  hits: number[]
+  hits: Hit[]
   mute: boolean
   solo: boolean
 }
@@ -69,10 +71,17 @@ class Studio {
   /** The click. Its tempo comes from the base loop (four beats per loop), so it needs a base. */
   metronomeOn = $state(false)
   error = $state<string | null>(null)
+  /** MIDI keyboard: not asked yet, asking, usable, refused, or not available in this browser. */
+  midiState = $state<'off' | 'connecting' | 'ready' | 'denied' | 'unsupported'>(midiSupported() ? 'off' : 'unsupported')
+  midiDevices = $state<string[]>([])
+  /** What the latest key did, shown in the menu so the player can see whether keys arrive and where they go. */
+  midiLast = $state<string | null>(null)
   /** A short confirmation ("Saved ..."), shown for a few seconds. */
   notice = $state<string | null>(null)
 
   private nextNumber = 1
+  /** Which track each held MIDI key went to, so releasing it can find the track again. */
+  private midiHeld = new Map<number, TrackId>()
   private nextScene = 2
   /** The base editor started the loop, so closing it stops the loop again. */
   private stopAfterEditor = false
@@ -109,6 +118,8 @@ class Studio {
       const engine = await AudioEngine.create()
       engine.on((ev) => this.onEngineEvent(ev))
       this.engine = engine
+      // Once MIDI has been allowed for this site, connect without asking again.
+      if (this.midiState === 'off' && (await midiAllowed())) void this.connectMidi()
     } catch (e) {
       this.error = `Audio could not start: ${String(e)}`
     } finally {
@@ -141,14 +152,15 @@ class Studio {
       if (!sc || !t) return
       // The engine only knows the hits inside the loop, in loop frames.
       const { start, end } = this.baseRange(sc)
-      const outside: number[] = []
-      // Reuse the stored value for hits the engine already had, so conversions never accumulate error.
-      const known = new Map<number, number>()
+      const outside: Hit[] = []
+      // Reuse the stored hit for hits the engine already had, so conversions never accumulate error.
+      const keyOf = (at: number, h: Hit) => `${at}/${h.note}/${h.vel}`
+      const known = new Map<string, Hit>()
       for (const h of t.hits) {
-        if (h < start || h >= end) outside.push(h)
-        else known.set(this.toLoop(sc, h), h)
+        if (h.at < start || h.at >= end) outside.push(h)
+        else known.set(keyOf(this.toLoop(sc, h.at), h), h)
       }
-      t.hits = [...outside, ...ev.hits.map((l) => known.get(l) ?? this.toRaw(sc, l))]
+      t.hits = [...outside, ...ev.hits.map((l) => known.get(keyOf(l.at, l)) ?? { ...l, at: this.toRaw(sc, l.at) })]
     }
   }
 
@@ -177,9 +189,9 @@ class Studio {
   }
 
   /** Convert a track's hits to loop frames for the engine, dropping those outside the trim. */
-  private loopHits(sc: Scene, t: Track): number[] {
+  private loopHits(sc: Scene, t: Track): Hit[] {
     const { start, end } = this.baseRange(sc)
-    return t.hits.filter((h) => h >= start && h < end).map((h) => this.toLoop(sc, h))
+    return t.hits.filter((h) => h.at >= start && h.at < end).map((h) => ({ ...h, at: this.toLoop(sc, h.at) }))
   }
 
   private find(id: TrackId): Track | undefined {
@@ -311,6 +323,47 @@ class Studio {
   trigger(id: TrackId) {
     this.engine?.trigger(id)
   }
+  // --- MIDI keyboard -----------------------------------------------------
+
+  /** Ask for MIDI access (the browser asks the player once) and start listening to the keyboards. */
+  async connectMidi() {
+    if (this.midiState === 'unsupported' || this.midiState === 'connecting') return
+    this.midiState = 'connecting'
+    try {
+      await startMidi({
+        noteOn: (note, velocity) => this.midiNoteOn(note, velocity),
+        noteOff: (note) => this.midiNoteOff(note),
+        devices: (names) => (this.midiDevices = names),
+      })
+      this.midiState = 'ready'
+    } catch {
+      this.midiState = 'denied'
+    }
+  }
+
+  /** A key plays the selected track's sample at that pitch and loudness (the base has no notes to play). */
+  private midiNoteOn(note: number, velocity: number) {
+    const id = this.selectedId
+    const key = noteName(note)
+    const track = this.find(id)
+    if (id === BASE_ID || !track?.sample) {
+      this.midiLast = `${key}: select a track that has a sound (not BASE)`
+      if (!this.notice) this.showNotice('Select a track that has a sound to play it with the keyboard')
+      return
+    }
+    this.midiLast = `${key} vel ${velocity} → ${track.name}`
+    this.engine?.noteOn(id, note, velocity)
+    this.midiHeld.set(note, id)
+    this.pressed[id] = true
+  }
+
+  /** Samples play to their end, so releasing a key only clears the pressed look of the button. */
+  private midiNoteOff(note: number) {
+    const id = this.midiHeld.get(note)
+    this.midiHeld.delete(note)
+    if (id && ![...this.midiHeld.values()].includes(id)) this.pressed[id] = false
+  }
+
   /** Hit button held by a key: sound once and show it pressed. */
   pressStart(id: TrackId) {
     if (!this.find(id)?.sample) return
@@ -392,7 +445,7 @@ class Studio {
           name: t.name,
           mute: t.mute,
           solo: t.solo,
-          hits: [...t.hits],
+          hits: t.hits.map((h) => ({ ...h })),
           sample: t.sample && {
             raw: t.sample.raw,
             sampleRate: t.sample.sampleRate,
@@ -453,7 +506,7 @@ class Studio {
       // Hits are frames of the base recording, so they scale with the base's rate.
       const baseRate = sc.tracks[0].sample?.sampleRate ?? engine.sampleRate
       for (const t of sc.tracks) {
-        t.hits = t.hits.map((h) => (h * engine.sampleRate) / baseRate)
+        t.hits = t.hits.map((h) => ({ ...h, at: (h.at * engine.sampleRate) / baseRate }))
         const s = t.sample
         if (!s || s.sampleRate === engine.sampleRate) continue
         const factor = engine.sampleRate / s.sampleRate
@@ -607,7 +660,7 @@ class Studio {
       const { start, end } = this.baseRange(this.scene)
       for (const other of this.tracks) {
         other.hits = other.hits.map((h) =>
-          h >= start && h < end ? Math.max(start, start + end - 1 - h) : h,
+          h.at >= start && h.at < end ? { ...h, at: Math.max(start, start + end - 1 - h.at) } : h,
         )
       }
     }
@@ -694,6 +747,13 @@ function newTrack(id: TrackId, name: string): Track {
   return { id, name, sample: null, hits: [], mute: false, solo: false }
 }
 
+const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
+
+/** "C4" for note 60 (middle C). */
+function noteName(note: number): string {
+  return `${NOTE_NAMES[note % 12]}${Math.floor(note / 12) - 1}`
+}
+
 /** The file name without its extension, as a track name. */
 function trackNameFor(fileName: string, fallback: string): string {
   const name = fileName.replace(/\.[^.]*$/, '').replace(/\s+/g, ' ').trim().slice(0, MAX_NAME_LENGTH)
@@ -709,7 +769,7 @@ function cloneTrack(t: Track): Track {
   return {
     ...t,
     sample: t.sample ? { ...t.sample, fx: { ...t.sample.fx } } : null,
-    hits: [...t.hits],
+    hits: t.hits.map((h) => ({ ...h })),
   }
 }
 

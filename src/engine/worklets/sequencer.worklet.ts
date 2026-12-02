@@ -1,7 +1,16 @@
 // Runs on the audio thread. Plays the base loop and triggers track samples sample-accurately.
 // Owns the live hit lists while playing; reports changes back with 'hits' events.
 
-import { BASE_ID, INITIAL_SCENE, type EngineCommand, type EngineEvent, type SceneId, type TrackId } from '../types'
+import {
+  BASE_ID,
+  INITIAL_SCENE,
+  ROOT_NOTE,
+  type EngineCommand,
+  type EngineEvent,
+  type Hit,
+  type SceneId,
+  type TrackId,
+} from '../types'
 
 /** Length of one metronome click, and the pitch of a normal and an accented click. */
 const CLICK_SEC = 0.04
@@ -13,12 +22,23 @@ const BEATS_PER_BAR = 4
 /** A second tap sooner than this restarts the loop instead of ending it. */
 const MIN_TAPPED_LOOP_SEC = 0.05
 
+/** Notes of one track that can sound at once. */
+const MAX_VOICES = 8
+
+/** One sounding note: a read position in the sample (fractional, since other pitches step by other amounts). */
+interface Voice {
+  note: number
+  pos: number
+  step: number
+  gain: number
+}
+
 interface TrackState {
   sample: Float32Array | null
-  /** Hit positions in frames from the loop start. Unsorted; order does not matter. */
-  hits: number[]
-  /** Read position of the single voice (drum-machine style retrigger), -1 when idle. */
-  voicePos: number
+  /** Hits, with `at` in frames from the loop start. Unsorted; order does not matter. */
+  hits: Hit[]
+  /** The notes sounding now. A note played again restarts its own voice, so a drum-style repeat still retriggers. */
+  voices: Voice[]
   deleting: boolean
   audible: boolean
 }
@@ -58,8 +78,6 @@ class SequencerProcessor extends AudioWorkletProcessor {
   private metroSync = false
   private clickPos = -1
   private clickAccent = false
-  /** Scratch list of event offsets inside the current block. */
-  private offsets: number[] = []
 
   constructor() {
     super()
@@ -99,7 +117,7 @@ class SequencerProcessor extends AudioWorkletProcessor {
   private track(id: TrackId, scene: SceneState = this.scene): TrackState {
     let t = scene.tracks.get(id)
     if (!t) {
-      t = { sample: null, hits: [], voicePos: -1, deleting: false, audible: true }
+      t = { sample: null, hits: [], voices: [], deleting: false, audible: true }
       scene.tracks.set(id, t)
     }
     return t
@@ -123,7 +141,7 @@ class SequencerProcessor extends AudioWorkletProcessor {
       case 'setSample': {
         const t = this.track(cmd.id, this.sceneOf(cmd.scene))
         t.sample = cmd.buffer
-        t.voicePos = -1
+        t.voices = []
         break
       }
       case 'setHits':
@@ -147,7 +165,7 @@ class SequencerProcessor extends AudioWorkletProcessor {
         copy.base = from.base
         copy.baseAudible = from.baseAudible
         for (const [id, t] of from.tracks) {
-          copy.tracks.set(id, { ...t, hits: t.hits.slice(), voicePos: -1, deleting: false })
+          copy.tracks.set(id, { ...t, hits: t.hits.slice(), voices: [], deleting: false })
         }
         this.scenes.set(cmd.to, copy)
         break
@@ -171,13 +189,13 @@ class SequencerProcessor extends AudioWorkletProcessor {
         this.playhead = 0
         this.tapElapsed = null
         break
-      case 'trigger': {
+      case 'noteOn': {
         const t = this.track(cmd.id)
         if (!t.sample) break
-        t.voicePos = 0
+        startVoice(t, cmd.note, cmd.velocity)
         if (t.audible) this.send({ type: 'fired', id: cmd.id })
         if (this.inputEnabled && this.playing && this.loopLen > 0) {
-          t.hits.push(mod(this.playhead - this.latency, this.loopLen))
+          t.hits.push({ at: mod(this.playhead - this.latency, this.loopLen), note: cmd.note, vel: cmd.velocity })
           this.send({ type: 'hits', scene: this.activeId, id: cmd.id, hits: t.hits.slice() })
         }
         break
@@ -229,7 +247,7 @@ class SequencerProcessor extends AudioWorkletProcessor {
     this.tapElapsed = null
     this.activeId = id
     // Tracks start silent; a tail left from the last visit would sound like a stray hit.
-    for (const t of this.tracks.values()) t.voicePos = -1
+    for (const t of this.tracks.values()) t.voices = []
     const len = this.loopLen
     this.playhead = len > 0 ? this.playhead % len : 0
   }
@@ -242,7 +260,7 @@ class SequencerProcessor extends AudioWorkletProcessor {
     if (heard >= sampleRate * MIN_TAPPED_LOOP_SEC && heard < base.length) {
       // Cut right away so the new loop is in time; the main thread then sends the re-rendered buffer and hits.
       this.base = base.subarray(0, heard)
-      for (const t of this.tracks.values()) t.hits = t.hits.filter((h) => h < heard)
+      for (const t of this.tracks.values()) t.hits = t.hits.filter((h) => h.at < heard)
       this.tapElapsed = null
       this.send({ type: 'loopEnd', scene: this.activeId, frames: heard })
     } else {
@@ -274,27 +292,27 @@ class SequencerProcessor extends AudioWorkletProcessor {
 
     // Tracks.
     for (const [id, t] of this.tracks) {
-      this.offsets.length = 0
+      const starts: Start[] = []
       if (running) {
         if (t.deleting) {
           // Remove what the player is hearing now: the window shifted back by the latency.
           const from = mod(start - this.latency, len)
           const before = t.hits.length
-          t.hits = t.hits.filter((h) => windowOffset(h, from, n, len) < 0)
+          t.hits = t.hits.filter((h) => windowOffset(h.at, from, n, len) < 0)
           if (t.hits.length !== before) this.send({ type: 'hits', scene: this.activeId, id, hits: t.hits.slice() })
         } else {
           for (const h of t.hits) {
-            const off = windowOffset(h, start, n, len)
-            if (off >= 0) this.offsets.push(off)
+            const off = windowOffset(h.at, start, n, len)
+            if (off >= 0) starts.push({ off, note: h.note, vel: h.vel })
           }
-          if (this.offsets.length > 0) {
-            this.offsets.sort((a, b) => a - b)
+          if (starts.length > 0) {
+            starts.sort((a, b) => a.off - b.off)
             // The LED follows the sound: a silenced track stays dark.
             if (t.audible) this.send({ type: 'fired', id })
           }
         }
       }
-      renderVoice(t, left, n, this.offsets)
+      renderVoices(t, left, n, starts)
     }
 
     this.renderAudition(left, n)
@@ -388,7 +406,8 @@ class SequencerProcessor extends AudioWorkletProcessor {
     if (this.auditionId === id) return this.auditionPos / buf.length
     if (id === BASE_ID) return this.playing && this.baseAudible ? this.playhead / buf.length : null
     const t = this.tracks.get(id)
-    return t && t.audible && t.voicePos >= 0 ? t.voicePos / buf.length : null
+    const voice = t?.voices[t.voices.length - 1]
+    return t && t.audible && voice ? voice.pos / buf.length : null
   }
 
   /** About 60 reports a second while sounding, plus one when the sound stops. */
@@ -409,24 +428,45 @@ class SequencerProcessor extends AudioWorkletProcessor {
   }
 }
 
-/** Render one track's voice into `out`, restarting it at each offset. */
-function renderVoice(t: TrackState, out: Float32Array, n: number, offsets: number[]) {
+/** A hit that starts at frame `off` of the current block. */
+interface Start {
+  off: number
+  note: number
+  vel: number
+}
+
+/** Start a note. The same note again restarts its voice; a ninth note takes over the oldest voice. */
+function startVoice(t: TrackState, note: number, velocity: number) {
+  const same = t.voices.findIndex((v) => v.note === note)
+  if (same >= 0) t.voices.splice(same, 1)
+  else if (t.voices.length >= MAX_VOICES) t.voices.shift()
+  t.voices.push({ note, pos: 0, step: Math.pow(2, (note - ROOT_NOTE) / 12), gain: velocity / 127 })
+}
+
+/** Render one track's voices into `out`, starting each hit at its offset. Pitch is the speed of reading the sample. */
+function renderVoices(t: TrackState, out: Float32Array, n: number, starts: Start[]) {
   const s = t.sample
   if (!s || s.length === 0) {
-    t.voicePos = -1
+    t.voices = []
     return
   }
   let next = 0
   for (let i = 0; i < n; i++) {
-    if (next < offsets.length && offsets[next] === i) {
-      t.voicePos = 0
-      while (next < offsets.length && offsets[next] === i) next++
+    while (next < starts.length && starts[next].off === i) {
+      startVoice(t, starts[next].note, starts[next].vel)
+      next++
     }
-    if (t.voicePos >= 0) {
-      if (t.audible) out[i] += s[t.voicePos]
-      t.voicePos++
-      if (t.voicePos >= s.length) t.voicePos = -1
+    if (t.voices.length === 0) continue
+    let sum = 0
+    for (const v of t.voices) {
+      const at = Math.floor(v.pos)
+      const a = s[at]
+      const b = at + 1 < s.length ? s[at + 1] : 0
+      sum += (a + (b - a) * (v.pos - at)) * v.gain
+      v.pos += v.step
     }
+    if (t.audible) out[i] += sum
+    for (let k = t.voices.length - 1; k >= 0; k--) if (t.voices[k].pos >= s.length) t.voices.splice(k, 1)
   }
 }
 

@@ -2,7 +2,7 @@
 
 import sequencerUrl from './worklets/sequencer.worklet.ts?worker&url'
 import recorderUrl from './worklets/recorder.worklet.ts?worker&url'
-import type { EngineCommand, EngineEvent, SceneId, TrackId } from './types'
+import { DEFAULT_VELOCITY, ROOT_NOTE, type EngineCommand, type EngineEvent, type Hit, type SceneId, type TrackId } from './types'
 
 type Listener = (ev: EngineEvent) => void
 
@@ -100,7 +100,7 @@ export class AudioEngine {
   setSample(scene: SceneId, id: TrackId, buffer: Float32Array | null) {
     this.send({ type: 'setSample', scene, id, buffer })
   }
-  setHits(scene: SceneId, id: TrackId, hits: number[]) {
+  setHits(scene: SceneId, id: TrackId, hits: Hit[]) {
     this.send({ type: 'setHits', scene, id, hits })
   }
   removeTrack(scene: SceneId, id: TrackId) {
@@ -121,8 +121,12 @@ export class AudioEngine {
   stop() {
     this.send({ type: 'stop' })
   }
+  noteOn(id: TrackId, note: number, velocity: number) {
+    this.send({ type: 'noteOn', id, note, velocity })
+  }
+  /** A hit with no note of its own (a button): the sample at its own pitch, full volume. */
   trigger(id: TrackId) {
-    this.send({ type: 'trigger', id })
+    this.noteOn(id, ROOT_NOTE, DEFAULT_VELOCITY)
   }
   setInput(enabled: boolean) {
     this.send({ type: 'setInput', enabled })

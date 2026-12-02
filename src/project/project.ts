@@ -2,7 +2,7 @@
 // Platform neutral on purpose, so a native version can read and write the same files.
 // Hit positions are frames of the base's raw recording (not of the trimmed loop), at the recording's own sample rate.
 
-import { DEFAULT_FX, BASE_ID, type FxParams } from '../engine/types'
+import { BASE_ID, DEFAULT_FX, DEFAULT_VELOCITY, ROOT_NOTE, type FxParams, type Hit } from '../engine/types'
 import { decodeWav, encodeWav } from './wav'
 import { readZip, writeZip, type ZipEntry } from './zip'
 
@@ -19,7 +19,7 @@ export interface ProjectTrack {
   name: string
   mute: boolean
   solo: boolean
-  hits: number[]
+  hits: Hit[]
   sample: ProjectSample | null
 }
 
@@ -35,8 +35,11 @@ export interface Project {
 }
 
 const FORMAT = 'drumbox-project'
-/** Raise when the file layout changes in a way older readers cannot handle. */
-const VERSION = 1
+/**
+ * Raise when the file layout changes in a way older readers cannot handle.
+ * 2: a hit is { at, note, vel } instead of just its position.
+ */
+const VERSION = 2
 
 export function encodeProject(project: Project): Uint8Array {
   const audio: ZipEntry[] = []
@@ -64,7 +67,7 @@ export function encodeProject(project: Project): Uint8Array {
         name: t.name,
         mute: t.mute,
         solo: t.solo,
-        hits: [...t.hits],
+        hits: t.hits.map((h) => ({ at: h.at, note: h.note, vel: h.vel })),
         sample: t.sample && {
           file: store(t.sample),
           trimStart: t.sample.trimStart,
@@ -105,6 +108,19 @@ function readFx(v: unknown): FxParams {
     if (typeof value === typeof fallback && (typeof value !== 'number' || Number.isFinite(value))) fx[key] = value as number | boolean
   }
   return fx as unknown as FxParams
+}
+
+/** A hit from a file. Version 1 files hold just the position, as a number. */
+function readHit(v: unknown): Hit {
+  if (typeof v === 'number') return { at: number(v, 'hit'), note: ROOT_NOTE, vel: DEFAULT_VELOCITY }
+  const h = obj(v, 'hit')
+  const whole = (x: unknown, lo: number, hi: number, fallback: number) =>
+    typeof x === 'number' && Number.isFinite(x) ? Math.min(hi, Math.max(lo, Math.round(x))) : fallback
+  return {
+    at: number(h.at, 'hit position'),
+    note: whole(h.note, 0, 127, ROOT_NOTE),
+    vel: whole(h.vel, 1, 127, DEFAULT_VELOCITY),
+  }
 }
 
 export async function decodeProject(bytes: Uint8Array): Promise<Project> {
@@ -152,7 +168,7 @@ export async function decodeProject(bytes: Uint8Array): Promise<Project> {
         name: text(t.name, 'track name'),
         mute: t.mute === true,
         solo: t.solo === true,
-        hits: list(t.hits ?? [], 'hits').map((h) => number(h, 'hit')),
+        hits: list(t.hits ?? [], 'hits').map(readHit),
         sample,
       }
     })

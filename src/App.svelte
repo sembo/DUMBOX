@@ -120,6 +120,20 @@
           />
           <span class="value">{studio.latencyOffsetMs} ms</span>
         </label>
+        <div class="midi">
+          <span>MIDI</span>
+          {#if studio.midiState === 'ready'}
+            <span class="status">{studio.midiDevices.length ? studio.midiDevices.join(', ') : 'NO KEYBOARD FOUND'}</span>
+            <span></span>
+            <span class="status last">{studio.midiLast ?? 'PLAY A KEY: IT SHOWS HERE'}</span>
+          {:else if studio.midiState === 'unsupported'}
+            <span class="status">NOT AVAILABLE IN THIS BROWSER</span>
+          {:else}
+            <button class="btn" disabled={studio.midiState === 'connecting'} onclick={() => studio.connectMidi()}>
+              {studio.midiState === 'denied' ? 'BLOCKED: TRY AGAIN' : 'CONNECT'}
+            </button>
+          {/if}
+        </div>
         <div class="project">
           <span>PROJECT</span>
           <button class="btn" disabled={studio.isEmpty} onclick={() => studio.saveProject()}>SAVE</button>
@@ -256,6 +270,31 @@
     display: flex;
     flex-direction: column;
     gap: var(--gap);
+  }
+  .midi {
+    display: grid;
+    grid-template-columns: 72px 1fr;
+    align-items: center;
+    gap: var(--gap);
+    font-size: 11px;
+    letter-spacing: 0.12em;
+    color: var(--text-dim);
+  }
+  .midi .btn {
+    height: 36px;
+    font-size: 11px;
+    letter-spacing: 0.16em;
+    color: var(--text);
+  }
+  .midi .status {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text);
+  }
+  .midi .last {
+    color: var(--text-dim);
+    letter-spacing: 0.06em;
   }
   .project {
     display: grid;
