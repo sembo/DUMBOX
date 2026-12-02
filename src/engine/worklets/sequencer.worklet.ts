@@ -3,6 +3,13 @@
 
 import { BASE_ID, INITIAL_SCENE, type EngineCommand, type EngineEvent, type SceneId, type TrackId } from '../types'
 
+/** Length of one metronome click, and the pitch of a normal and an accented click. */
+const CLICK_SEC = 0.04
+const CLICK_HZ = 1000
+const CLICK_ACCENT_HZ = 1600
+/** Clicks per bar; the first one of each bar is accented. */
+const BEATS_PER_BAR = 4
+
 /** A second tap sooner than this restarts the loop instead of ending it. */
 const MIN_TAPPED_LOOP_SEC = 0.05
 
@@ -44,6 +51,13 @@ class SequencerProcessor extends AudioWorkletProcessor {
   private watchId: TrackId | null = null
   private reportWait = 0
   private reporting = false
+  private metroOn = false
+  /** The own clock used while the loop is stopped: frames until the next click, the beat of the bar it is, and where the click being played has got to (-1: none). */
+  private metroCountdown = 0
+  private metroBeat = 0
+  private metroSync = false
+  private clickPos = -1
+  private clickAccent = false
   /** Scratch list of event offsets inside the current block. */
   private offsets: number[] = []
 
@@ -143,6 +157,14 @@ class SequencerProcessor extends AudioWorkletProcessor {
         break
       case 'play':
         if (this.loopLen > 0) this.playing = true
+        break
+      case 'setMetronome':
+        // Turning it on starts a bar right away.
+        if (cmd.on && !this.metroOn) this.metroSync = true
+        this.metroOn = cmd.on
+        break
+      case 'metroSync':
+        this.metroSync = true
         break
       case 'stop':
         this.playing = false
@@ -276,6 +298,7 @@ class SequencerProcessor extends AudioWorkletProcessor {
     }
 
     this.renderAudition(left, n)
+    this.renderMetronome(left, n, start, running)
 
     // Mono engine: copy to any further channels.
     for (let c = 1; c < out.length; c++) out[c].set(left)
@@ -286,6 +309,62 @@ class SequencerProcessor extends AudioWorkletProcessor {
     }
     this.reportPosition()
     return true
+  }
+
+  /**
+   * The click: four beats per loop, so its tempo follows the length of the base.
+   * While the loop plays, beat k sits at k/4 of the loop (the loop start is beat 1, accented), so it can never drift.
+   * While the loop is stopped it runs on its own clock at the same tempo.
+   */
+  private renderMetronome(out: Float32Array, n: number, start: number, running: boolean) {
+    const len = this.loopLen
+    if (!this.metroOn || len === 0) {
+      this.clickPos = -1
+      this.metroSync = true
+      return
+    }
+    const clickFrames = Math.round(sampleRate * CLICK_SEC)
+    const beatFrames = Math.max(1, Math.round(len / BEATS_PER_BAR))
+    // Beats of the loop that start inside this block: [offset in block, beat number].
+    const beats: [number, number][] = []
+    if (running) {
+      for (let k = 0; k < BEATS_PER_BAR; k++) {
+        const off = windowOffset(Math.floor((len * k) / BEATS_PER_BAR), start, n, len)
+        if (off >= 0) beats.push([off, k])
+      }
+      // Whenever the loop stops, the own clock starts with a new bar.
+      this.metroSync = true
+    }
+    for (let i = 0; i < n; i++) {
+      if (running) {
+        for (const [off, k] of beats) {
+          if (off === i) {
+            this.clickPos = 0
+            this.clickAccent = k === 0
+          }
+        }
+      } else {
+        if (this.metroSync) {
+          this.metroSync = false
+          this.metroBeat = 0
+          this.metroCountdown = 0
+        }
+        if (this.metroCountdown <= 0) {
+          this.clickPos = 0
+          this.clickAccent = this.metroBeat % BEATS_PER_BAR === 0
+          this.metroBeat++
+          this.metroCountdown = beatFrames
+        }
+        this.metroCountdown--
+      }
+      if (this.clickPos >= 0) {
+        const t = this.clickPos / sampleRate
+        const hz = this.clickAccent ? CLICK_ACCENT_HZ : CLICK_HZ
+        // A short pitched blip with a fast decay.
+        out[i] += (this.clickAccent ? 0.5 : 0.32) * Math.sin(2 * Math.PI * hz * t) * Math.exp(-t / 0.008)
+        if (++this.clickPos >= clickFrames) this.clickPos = -1
+      }
+    }
   }
 
   private bufferOf(id: TrackId): Float32Array | null {

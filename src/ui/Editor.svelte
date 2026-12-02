@@ -1,7 +1,8 @@
 <script lang="ts">
   import { studio, type Track } from '../app/studio.svelte'
   import { filterSetting, pitchRatio, pitchSemitones } from '../engine/dsp/effects'
-  import { BASE_ID, type FxKnob, type FxParams } from '../engine/types'
+  import { BASE_ID, DEFAULT_FX, type FxKnob, type FxParams } from '../engine/types'
+  import { doubleTap } from './doubleTap'
   import Icon from './Icon.svelte'
   import Waveform from './Waveform.svelte'
 
@@ -98,6 +99,7 @@
             step="0.001"
             value={sample.fx[f.key]}
             oninput={(e) => studio.setFx(track.id, f.key, e.currentTarget.valueAsNumber)}
+            use:doubleTap={() => studio.setFx(track.id, f.key, DEFAULT_FX[f.key])}
           />
           <span class="value">{readout(f.key, sample.fx)}</span>
         </label>

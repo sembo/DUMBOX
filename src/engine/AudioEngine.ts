@@ -185,6 +185,12 @@ export class AudioEngine {
     this.send({ type: 'watch', id })
   }
 
+  // --- Metronome ---------------------------------------------------------
+
+  setMetronome(on: boolean) {
+    this.send({ type: 'setMetronome', on })
+  }
+
   // --- Latency -----------------------------------------------------------
 
   /** Time from the engine producing a sound to the player hearing it, in ms. */
@@ -222,6 +228,8 @@ export class AudioEngine {
     this.micSource.connect(this.recorder)
     this.chunks = []
     this.recorder.port.postMessage('start')
+    // A recording starts on beat 1.
+    this.send({ type: 'metroSync' })
   }
 
   async stopRecording(): Promise<Float32Array> {

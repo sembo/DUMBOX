@@ -1,6 +1,7 @@
 <script lang="ts">
   import { keyDown, keyUp, releaseAll } from './app/keyboard'
   import { studio } from './app/studio.svelte'
+  import { doubleTap } from './ui/doubleTap'
   import Editor from './ui/Editor.svelte'
   import Icon from './ui/Icon.svelte'
   import Led from './ui/Led.svelte'
@@ -66,6 +67,16 @@
         INPUT
       </button>
       <button
+        class="btn metronome"
+        class:on={studio.metronomeOn}
+        aria-label="Metronome"
+        aria-pressed={studio.metronomeOn}
+        disabled={!studio.hasBase}
+        onclick={() => studio.toggleMetronome()}
+      >
+        <Icon name="metronome" size={20} />
+      </button>
+      <button
         class="btn input"
         aria-label="Duplicate scene"
         disabled={!studio.hasBase || studio.recordingId !== null}
@@ -105,6 +116,7 @@
             step="1"
             value={studio.latencyOffsetMs}
             oninput={(e) => studio.setLatencyOffset(e.currentTarget.valueAsNumber)}
+            use:doubleTap={() => studio.setLatencyOffset(0)}
           />
           <span class="value">{studio.latencyOffsetMs} ms</span>
         </label>
@@ -183,16 +195,28 @@
     gap: var(--gap);
   }
   .transport {
-    width: calc(var(--btn-height) * 1.6);
+    /* Wide when there is room, narrower on small phones so the top bar stays on one line. */
+    flex: 0 1 calc(var(--btn-height) * 1.6);
+    min-width: 48px;
   }
   .icon {
-    width: var(--btn-height);
+    width: 44px;
   }
   .input {
-    padding: 0 16px;
+    flex-shrink: 0;
+    padding: 0 10px;
     font-size: 11px;
     letter-spacing: 0.16em;
     color: var(--text-dim);
+  }
+  .metronome {
+    flex-shrink: 0;
+    width: 40px;
+    color: var(--text-dim);
+  }
+  .metronome.on {
+    background: var(--accent);
+    color: var(--bg);
   }
   .input.on {
     background: var(--rec);

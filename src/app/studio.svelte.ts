@@ -40,6 +40,7 @@ export interface Scene {
 
 const MAX_NAME_LENGTH = 16
 
+
 /** Longest audio file accepted, so a whole song is not loaded as a loop or a sample by accident. */
 const MAX_IMPORT_SEC = 60
 
@@ -65,6 +66,8 @@ class Studio {
   /** Increments each time a track sounds; the LED watches it. */
   flashes = $state<Record<TrackId, number>>({})
   latencyOffsetMs = $state(0)
+  /** The click. Its tempo comes from the base loop (four beats per loop), so it needs a base. */
+  metronomeOn = $state(false)
   error = $state<string | null>(null)
   /** A short confirmation ("Saved ..."), shown for a few seconds. */
   notice = $state<string | null>(null)
@@ -293,6 +296,12 @@ class Studio {
   }
 
   // --- Performing --------------------------------------------------------
+
+  toggleMetronome() {
+    if (!this.hasBase) return
+    this.metronomeOn = !this.metronomeOn
+    this.engine?.setMetronome(this.metronomeOn)
+  }
 
   toggleInput() {
     this.inputOn = !this.inputOn

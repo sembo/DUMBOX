@@ -13,6 +13,7 @@
     add: '<path d="M12 5v14M5 12h14"/>',
     more: '<circle cx="5" cy="12" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="19" cy="12" r="1.5" fill="currentColor"/>',
     close: '<path d="M6 6l12 12M18 6 6 18"/>',
+    metronome: '<path d="M9 21 11 4h2l2 17z"/><path d="M12 16 16 7"/><path d="M7 21h10"/>',
     trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
   } as const
   export type IconName = keyof typeof ICONS

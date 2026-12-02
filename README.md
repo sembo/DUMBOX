@@ -15,6 +15,15 @@ from the playhead position the old one had reached. Each scene has its own track
 and selection. Samples are shared between a scene and its copies; editing a track in one scene
 does not change the other. Scenes cannot be switched while recording or editing.
 
+## Metronome
+
+The metronome button (between INPUT and DUP) turns the click on and off. Its beats come from the
+base track: the length of the base loop is four beats, so there is no tempo setting, and it cannot
+be turned on until a base has been recorded. The loop start is beat 1 (a higher click); the other
+three beats divide the loop evenly, so the click always stays with the loop. Change the length of
+the base (trim, pitch, or the tap in the base editor) and the tempo follows. While the loop is
+stopped the click keeps going at the same tempo. The on/off state is not saved in the project.
+
 ## Projects
 
 The ⋯ menu has PROJECT: SAVE and OPEN (also Cmd/Ctrl+S and Cmd/Ctrl+O). A project is one `.drumbox`
@@ -23,6 +32,8 @@ and one WAV per recording (32-bit float, mono). A recording shared by duplicated
 once. Opening replaces the current project after a confirmation, and starts stopped with INPUT off.
 You can also drop a `.drumbox` file on the window. On a phone, SAVE opens the share sheet.
 Projects saved at another sample rate are converted when opened.
+
+Double-click (or double-tap) a slider to put it back to its default value.
 
 ## Audio files
 

@@ -67,6 +67,10 @@ export type EngineCommand =
   | { type: 'deleteEnd'; id: TrackId }
   | { type: 'setAudible'; scene: SceneId; audible: Record<TrackId, boolean> }
   | { type: 'setLatency'; frames: number }
+  /** The click. Its tempo comes from the base loop: four beats per loop. Silent while there is no base. */
+  | { type: 'setMetronome'; on: boolean }
+  /** Restart the beat count of the click that runs while the loop is stopped: the next click is beat 1. */
+  | { type: 'metroSync' }
   /** Play a track's sound once from the start (editor). Never placed on the loop; ignores Mute/Solo. */
   | { type: 'audition'; id: TrackId }
   | { type: 'stopAudition' }
