@@ -74,8 +74,11 @@ export type EngineCommand =
   | { type: 'selectScene'; scene: SceneId }
   | { type: 'play' }
   | { type: 'stop' }
-  /** Play a track's sample at the pitch of `note`, as loud as `velocity`. Several notes can sound at once. */
-  | { type: 'noteOn'; id: TrackId; note: number; velocity: number }
+  /**
+   * Play a track's sample at the pitch of `note`, as loud as `velocity`. Several notes can sound at once.
+   * `live` is a note the player is playing right now: it is heard even if the track is muted (or another is soloed).
+   */
+  | { type: 'noteOn'; id: TrackId; note: number; velocity: number; live?: boolean }
   /** While off, notes only make sound; while on, they are also placed on the loop. */
   | { type: 'setInput'; enabled: boolean }
   | { type: 'deleteStart'; id: TrackId }

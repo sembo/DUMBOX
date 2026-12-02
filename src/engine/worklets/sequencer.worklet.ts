@@ -28,6 +28,8 @@ const MAX_VOICES = 8
 /** One sounding note: a read position in the sample (fractional, since other pitches step by other amounts). */
 interface Voice {
   note: number
+  /** Played live by the player, so Mute and Solo do not silence it. */
+  live: boolean
   pos: number
   step: number
   gain: number
@@ -192,8 +194,8 @@ class SequencerProcessor extends AudioWorkletProcessor {
       case 'noteOn': {
         const t = this.track(cmd.id)
         if (!t.sample) break
-        startVoice(t, cmd.note, cmd.velocity)
-        if (t.audible) this.send({ type: 'fired', id: cmd.id })
+        startVoice(t, cmd.note, cmd.velocity, cmd.live === true)
+        if (t.audible || cmd.live) this.send({ type: 'fired', id: cmd.id })
         if (this.inputEnabled && this.playing && this.loopLen > 0) {
           t.hits.push({ at: mod(this.playhead - this.latency, this.loopLen), note: cmd.note, vel: cmd.velocity })
           this.send({ type: 'hits', scene: this.activeId, id: cmd.id, hits: t.hits.slice() })
@@ -407,7 +409,7 @@ class SequencerProcessor extends AudioWorkletProcessor {
     if (id === BASE_ID) return this.playing && this.baseAudible ? this.playhead / buf.length : null
     const t = this.tracks.get(id)
     const voice = t?.voices[t.voices.length - 1]
-    return t && t.audible && voice ? voice.pos / buf.length : null
+    return t && voice && (t.audible || voice.live) ? voice.pos / buf.length : null
   }
 
   /** About 60 reports a second while sounding, plus one when the sound stops. */
@@ -436,11 +438,12 @@ interface Start {
 }
 
 /** Start a note. The same note again restarts its voice; a ninth note takes over the oldest voice. */
-function startVoice(t: TrackState, note: number, velocity: number) {
-  const same = t.voices.findIndex((v) => v.note === note)
+function startVoice(t: TrackState, note: number, velocity: number, live = false) {
+  // A live note and a placed one of the same pitch are separate voices, so a muted placed note cannot cut a live one short.
+  const same = t.voices.findIndex((v) => v.note === note && v.live === live)
   if (same >= 0) t.voices.splice(same, 1)
   else if (t.voices.length >= MAX_VOICES) t.voices.shift()
-  t.voices.push({ note, pos: 0, step: Math.pow(2, (note - ROOT_NOTE) / 12), gain: velocity / 127 })
+  t.voices.push({ note, live, pos: 0, step: Math.pow(2, (note - ROOT_NOTE) / 12), gain: velocity / 127 })
 }
 
 /** Render one track's voices into `out`, starting each hit at its offset. Pitch is the speed of reading the sample. */
@@ -462,10 +465,10 @@ function renderVoices(t: TrackState, out: Float32Array, n: number, starts: Start
       const at = Math.floor(v.pos)
       const a = s[at]
       const b = at + 1 < s.length ? s[at + 1] : 0
-      sum += (a + (b - a) * (v.pos - at)) * v.gain
+      if (t.audible || v.live) sum += (a + (b - a) * (v.pos - at)) * v.gain
       v.pos += v.step
     }
-    if (t.audible) out[i] += sum
+    out[i] += sum
     for (let k = t.voices.length - 1; k >= 0; k--) if (t.voices[k].pos >= s.length) t.voices.splice(k, 1)
   }
 }
