@@ -3,7 +3,7 @@ import { defineConfig } from 'vite'
 
 // https://vite.dev/config/
 export default defineConfig({
-  // Relative paths so the build works from any sub-path (e.g. GitHub Pages /DrumBox/).
+  // Relative paths so the build works from any sub-path (e.g. GitHub Pages /DUMBOX/).
   base: './',
   plugins: [svelte()],
   // Reachable from an iPhone on the same Wi-Fi during development.

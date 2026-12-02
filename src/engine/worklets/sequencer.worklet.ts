@@ -483,4 +483,4 @@ function mod(a: number, m: number): number {
   return ((a % m) + m) % m
 }
 
-registerProcessor('drumbox-sequencer', SequencerProcessor)
+registerProcessor('dumbox-sequencer', SequencerProcessor)

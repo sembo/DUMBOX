@@ -18,7 +18,7 @@ export async function saveFile(bytes: Uint8Array, name: string): Promise<string 
     try {
       const handle = await picker({
         suggestedName: name,
-        types: [{ description: 'DrumBox project', accept: { 'application/octet-stream': ['.drumbox'] } }],
+        types: [{ description: 'DumBox project', accept: { 'application/octet-stream': ['.dumbox', '.drumbox'] } }],
       })
       const writable = await handle.createWritable()
       await writable.write(bytes)
@@ -59,7 +59,7 @@ export function pickFile(): Promise<File | null> {
     input.type = 'file'
     input.hidden = true
     // Phones grey out files whose extension they do not know, so do not filter there.
-    if (!isTouchDevice()) input.accept = '.drumbox'
+    if (!isTouchDevice()) input.accept = '.dumbox,.drumbox'
     const done = (file: File | null) => {
       input.remove()
       resolve(file)

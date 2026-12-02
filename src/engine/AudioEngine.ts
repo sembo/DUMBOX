@@ -64,13 +64,13 @@ export class AudioEngine {
     const ctx = new AudioContext({ latencyHint: 'interactive' })
     await ctx.audioWorklet.addModule(sequencerUrl)
     await ctx.audioWorklet.addModule(recorderUrl)
-    const sequencer = new AudioWorkletNode(ctx, 'drumbox-sequencer', {
+    const sequencer = new AudioWorkletNode(ctx, 'dumbox-sequencer', {
       numberOfInputs: 0,
       numberOfOutputs: 1,
       outputChannelCount: [2],
     })
     sequencer.connect(ctx.destination)
-    const recorder = new AudioWorkletNode(ctx, 'drumbox-recorder', {
+    const recorder = new AudioWorkletNode(ctx, 'dumbox-recorder', {
       numberOfInputs: 1,
       numberOfOutputs: 1,
       outputChannelCount: [1],

@@ -38,4 +38,4 @@ class RecorderProcessor extends AudioWorkletProcessor {
   }
 }
 
-registerProcessor('drumbox-recorder', RecorderProcessor)
+registerProcessor('dumbox-recorder', RecorderProcessor)

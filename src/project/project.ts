@@ -34,6 +34,7 @@ export interface Project {
   scenes: ProjectScene[]
 }
 
+// The identifier inside the file. It predates the app's rename and stays, so files saved earlier still open.
 const FORMAT = 'drumbox-project'
 /**
  * Raise when the file layout changes in a way older readers cannot handle.
@@ -128,17 +129,17 @@ export async function decodeProject(bytes: Uint8Array): Promise<Project> {
   try {
     files = await readZip(bytes)
   } catch (e) {
-    throw new Error(`not a DrumBox project (${e instanceof Error ? e.message : e})`)
+    throw new Error(`not a DumBox project (${e instanceof Error ? e.message : e})`)
   }
-  const jsonBytes = files.get('project.json') ?? fail('not a DrumBox project (no project.json)')
+  const jsonBytes = files.get('project.json') ?? fail('not a DumBox project (no project.json)')
   let doc: Json
   try {
     doc = obj(JSON.parse(new TextDecoder().decode(jsonBytes)), 'project')
   } catch {
     throw new Error('project.json is damaged')
   }
-  if (doc.format !== FORMAT) fail('not a DrumBox project')
-  if (number(doc.version, 'version') > VERSION) fail('made by a newer version of DrumBox')
+  if (doc.format !== FORMAT) fail('not a DumBox project')
+  if (number(doc.version, 'version') > VERSION) fail('made by a newer version of DumBox')
 
   const recordings = new Map<string, { samples: Float32Array; sampleRate: number }>()
   const recording = (file: string) => {

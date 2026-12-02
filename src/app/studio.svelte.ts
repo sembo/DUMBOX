@@ -463,7 +463,7 @@ class Studio {
     if (this.isEmpty) return
     const now = new Date()
     const pad = (n: number) => String(n).padStart(2, '0')
-    const name = `DrumBox ${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}-${pad(now.getMinutes())}.drumbox`
+    const name = `DumBox ${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}-${pad(now.getMinutes())}.dumbox`
     try {
       const saved = await saveFile(encodeProject(this.exportProject()), name)
       if (saved) this.showNotice(`Saved ${saved}`)
@@ -584,7 +584,7 @@ class Studio {
       return
     }
     // A project file replaces the whole project; anything dropped with it is ignored.
-    const project = files.find((f) => f.name.toLowerCase().endsWith('.drumbox'))
+    const project = files.find((f) => /\.(dumbox|drumbox)$/i.test(f.name))
     if (project) {
       await this.openProject(project)
       return

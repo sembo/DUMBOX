@@ -47,7 +47,7 @@
 
 {#if !studio.engine}
   <button class="start" onclick={() => studio.start()} disabled={studio.starting}>
-    <span class="logo">DRUMBOX</span>
+    <span class="logo">DUMBOX</span>
     <span class="hint">{studio.starting ? 'STARTING…' : 'TAP TO START'}</span>
   </button>
 {:else}

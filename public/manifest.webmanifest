@@ -1,6 +1,6 @@
 {
-  "name": "DrumBox",
-  "short_name": "DrumBox",
+  "name": "DumBox",
+  "short_name": "DumBox",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

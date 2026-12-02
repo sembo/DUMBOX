@@ -1,4 +1,4 @@
-# DrumBox
+# DumBox
 
 A layered drum sampler / sequencer for Mac and iPhone, built as a PWA.
 
@@ -39,11 +39,11 @@ and where it went, so you can tell whether keys arrive).
 
 ## Projects
 
-The ⋯ menu has PROJECT: SAVE and OPEN (also Cmd/Ctrl+S and Cmd/Ctrl+O). A project is one `.drumbox`
+The ⋯ menu has PROJECT: SAVE and OPEN (also Cmd/Ctrl+S and Cmd/Ctrl+O). A project is one `.dumbox`
 file: a ZIP with `project.json` (scenes, tracks, names, hits, trim and effect settings, Mute/Solo)
 and one WAV per recording (32-bit float, mono). A recording shared by duplicated scenes is stored
 once. Opening replaces the current project after a confirmation, and starts stopped with INPUT off.
-You can also drop a `.drumbox` file on the window. On a phone, SAVE opens the share sheet.
+You can also drop a `.dumbox` file on the window. Files saved earlier as `.drumbox` still open. On a phone, SAVE opens the share sheet.
 Projects saved at another sample rate are converted when opened.
 
 Double-click (or double-tap) a slider to put it back to its default value.
