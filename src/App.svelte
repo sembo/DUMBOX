@@ -11,6 +11,12 @@
 
   let showSettings = $state(false)
 
+  /** 83 seconds as "1:23". */
+  function clock(seconds: number): string {
+    const s = Math.floor(seconds)
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+  }
+
   // Dropping audio files. A counter, because entering a child element fires leave for its parent.
   let dragDepth = $state(0)
   const hasFiles = (e: DragEvent) => e.dataTransfer?.types.includes('Files') ?? false
@@ -173,7 +179,14 @@
         <div class="project">
           <span>EXPORT</span>
           <button class="btn" disabled={!studio.hasBase} onclick={() => studio.exportMidi()}>MIDI</button>
-          <button class="btn" disabled={!studio.hasBase} onclick={() => studio.exportSamples()}>WAV</button>
+          <button class="btn" disabled={!studio.hasBase} onclick={() => studio.exportSamples()}>SAMPLES</button>
+        </div>
+        <div class="project">
+          <span></span>
+          <button class="btn" disabled={!studio.hasBase} onclick={() => studio.exportLoop()}>LOOP</button>
+          <button class="btn live" class:on={studio.liveRecording} aria-pressed={studio.liveRecording} disabled={!studio.hasBase} onclick={() => studio.toggleLive()}>
+            LIVE{studio.liveRecording ? ` ${clock(studio.liveSeconds)}` : ''}
+          </button>
         </div>
       </div>
     {/if}
@@ -393,6 +406,11 @@
     font-size: 11px;
     letter-spacing: 0.16em;
     color: var(--text);
+  }
+  /* LIVE while it records: the same red as the record dot. */
+  .project .btn.live.on {
+    background: var(--rec);
+    color: #fff;
   }
   .settings input {
     accent-color: var(--accent);

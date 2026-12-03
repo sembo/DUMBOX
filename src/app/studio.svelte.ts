@@ -3,10 +3,11 @@
 import { AudioEngine } from '../engine/AudioEngine'
 import { pitchRatio, renderedLength, renderSample } from '../engine/dsp/effects'
 import { bakeEnvelope, envelopeOf } from '../engine/dsp/envelope'
+import { mixLoop, type MixTrack } from '../engine/dsp/mixdown'
 import { generateSound, SOUNDS, type SoundKind } from '../engine/dsp/generate'
 import { encodeMidi } from '../midi/export'
 import { midiAllowed, midiSupported, startMidi } from '../midi/midi'
-import { MIDI_FILE, ZIP_FILE, pickFile, saveFile } from '../project/files'
+import { MIDI_FILE, WAV_FILE, ZIP_FILE, pickFile, saveFile } from '../project/files'
 import { decodeProject, encodeProject, type Project } from '../project/project'
 import { encodeWavPcm24 } from '../project/wav'
 import { writeZip } from '../project/zip'
@@ -64,11 +65,21 @@ const SOFT_KEY_VELOCITY = 100
 /** Longest audio file accepted, so a whole song is not loaded as a loop or a sample by accident. */
 const MAX_IMPORT_SEC = 60
 
+/** LIVE stops by itself at this length, so a forgotten recording cannot fill the memory. */
+const MAX_LIVE_SECONDS = 10 * 60
+
 /** Recordings shorter than this are treated as accidental taps and ignored. */
 const MIN_RECORDING_SEC = 0.03
 
 class Studio {
   engine = $state.raw<AudioEngine | null>(null)
+  /** LIVE: the output is being recorded, and for how long so far. */
+  liveRecording = $state(false)
+  liveSeconds = $state(0)
+  private liveChunks: Float32Array[] = []
+  private liveFrames = 0
+  /** Stopped, and the last pieces are still on their way. */
+  private liveStopping = false
   starting = $state(false)
   /** Past the first screen: a project has been started or opened. (The audio can be running before that.) */
   entered = $state(false)
@@ -188,6 +199,14 @@ class Studio {
       setTimeout(() => {
         this.loopPosition = ev.progress
       }, delay)
+    } else if (ev.type === 'captured') {
+      if (!this.liveRecording) return
+      this.liveChunks.push(ev.frames)
+      this.liveFrames += ev.frames.length
+      this.liveSeconds = this.liveFrames / (this.engine?.sampleRate ?? 48000)
+      if (this.liveSeconds >= MAX_LIVE_SECONDS) this.toggleLive()
+    } else if (ev.type === 'captureEnd') {
+      void this.finishLive()
     } else if (ev.type === 'loopEnd') {
       const sc = this.sceneById(ev.scene)
       const s = sc?.tracks[0].sample
@@ -707,6 +726,81 @@ class Studio {
         data: encodeWavPcm24(this.renderForExport(t.sample, t.isBase), t.sample.sampleRate),
       }))
       const saved = await saveFile(writeZip(entries), name, ZIP_FILE)
+      if (saved) this.showNotice(`Exported ${saved}`)
+    } catch (e) {
+      this.error = `Could not export: ${e instanceof Error ? e.message : e}`
+    }
+  }
+
+  /**
+   * One loop of what is playing now as a single WAV file: the base and every track's hits mixed, with Mute and Solo
+   * as they are and every edit applied. All passes of an extended scene are included. 24-bit mono; the metronome is not.
+   */
+  async exportLoop() {
+    const sc = this.scene
+    const baseTrack = sc.tracks[0]
+    if (!baseTrack.sample) return
+    const anySolo = sc.tracks.some((t) => t.solo)
+    const audible = (t: Track) => !t.mute && (!anySolo || t.solo)
+    const frames = this.loopFrames(sc)
+    const mix: MixTrack[] = []
+    for (const t of sc.tracks) {
+      if (t.id === BASE_ID || !t.sample || !audible(t)) continue
+      const sample = renderSample(t.sample)
+      mix.push({ sample, env: envelopeOf(t.sample.fx, sample.length), hits: this.loopHits(sc, t) })
+    }
+    const base = audible(baseTrack) ? renderSample(baseTrack.sample) : null
+    const name = `DUMBOX ${this.stamp()} LOOP.wav`
+    try {
+      const loop = mixLoop(base, frames, sc.repeats, mix)
+      if (!loop.some((x) => x !== 0)) {
+        this.error = 'Nothing is audible to export'
+        return
+      }
+      const saved = await saveFile(encodeWavPcm24(loop, baseTrack.sample.sampleRate), name, WAV_FILE)
+      if (saved) this.showNotice(`Exported ${saved}`)
+    } catch (e) {
+      this.error = `Could not export: ${e instanceof Error ? e.message : e}`
+    }
+  }
+
+  /** LIVE: the first press starts recording what is played; the next one stops it and saves it as a WAV file. */
+  toggleLive() {
+    const engine = this.engine
+    if (!engine || this.liveStopping) return
+    if (!this.liveRecording) {
+      this.liveChunks = []
+      this.liveFrames = 0
+      this.liveSeconds = 0
+      this.liveRecording = true
+      engine.capture(true)
+    } else {
+      this.liveStopping = true
+      engine.capture(false)
+    }
+  }
+
+  /** Every piece has arrived: join them and save. */
+  private async finishLive() {
+    const engine = this.engine
+    const chunks = this.liveChunks
+    const frames = this.liveFrames
+    this.liveChunks = []
+    this.liveRecording = false
+    this.liveStopping = false
+    if (!engine || frames === 0) return
+    const live = new Float32Array(frames)
+    let at = 0
+    for (const c of chunks) {
+      live.set(c, at)
+      at += c.length
+    }
+    if (!live.some((x) => x !== 0)) {
+      this.error = 'Nothing was played to export'
+      return
+    }
+    try {
+      const saved = await saveFile(encodeWavPcm24(live, engine.sampleRate), `DUMBOX ${this.stamp()} LIVE.wav`, WAV_FILE)
       if (saved) this.showNotice(`Exported ${saved}`)
     } catch (e) {
       this.error = `Could not export: ${e instanceof Error ? e.message : e}`

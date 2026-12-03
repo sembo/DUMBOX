@@ -91,7 +91,7 @@ is played (a high note does not shorten them). With REVERSE on, the envelope sta
 The release answers to the note-off of the MIDI keyboard and of the on-screen keyboard (including its
 computer keys): letting go of a key fades the note out over the release time. Without a release, a
 note-off does nothing, as before. The Play button and Space, and notes already placed on the loop,
-have no note-off, so they play through (with the attack and decay). The WAV export has the attack and
+have no note-off, so they play through (with the attack and decay). The SAMPLES export has the attack and
 decay applied; the release is left out, because it depends on when a note ends.
 
 ## Projects
@@ -105,7 +105,7 @@ Projects saved at another sample rate are converted when opened.
 
 ## Export to another sequencer
 
-The ⋯ menu's EXPORT row has MIDI and WAV. They are meant to be used together: load the WAV files
+The ⋯ menu's EXPORT row has MIDI, SAMPLES, LOOP and LIVE. MIDI and SAMPLES are meant to be used together: load the WAV files
 into a sampler in another sequencer and play them with the MIDI file to rebuild the scene there.
 
 **MIDI** saves the current scene as a Standard MIDI File (`.mid`). The
@@ -117,11 +117,22 @@ sixteenth-note triggers, and tracks with no hits are left out. Mute and Solo are
 outside the base's trim are not exported. Middle C (note 60) is a sample at its own pitch, so in a
 sampler set the sample's root note to C3 or C4, depending on the DAW.
 
-**WAV** saves one ZIP with a WAV file for every sound the scene uses: the base, and each track that
+**SAMPLES** saves one ZIP with a WAV file for every sound the scene uses: the base, and each track that
 has hits. Each file has everything applied (trim, reverse, pitch and all effects), so it sounds as it
 does here when played at note 60. They are 24-bit mono, at the recording's sample rate; anything
 louder than full scale (from DRIVE or LEVEL) is clipped. File names are numbered in stack order
 ("01 BASE.wav", "02 Snare.wav") and the MIDI tracks have the same names, so they pair up.
+
+**LOOP** saves what is playing now as one WAV file: one loop of the scene (every pass, if it has been
+extended), with the base and all the notes mixed down. Mute and Solo are followed, so muted tracks are
+left out, and the metronome is not included. A sound still ringing at the end of the loop carries over into
+the start, as it does when looping. It is 24-bit mono, and anything louder than full scale is clipped.
+
+**LIVE** records what you play, as you play it. Press it once to start (it turns red and counts the time),
+and press it again to stop and save the recording as one WAV file. It captures the whole output: the loop
+(whether or not it is running), the notes you play from the buttons, the keyboards and a MIDI keyboard, and
+the editor's preview, with Mute and Solo as they are. The metronome and the microphone are not included. It is
+24-bit mono, clipped at full scale, and stops by itself after 10 minutes.
 
 Double-click (or double-tap) a slider to put it back to its default value.
 

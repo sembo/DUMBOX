@@ -25,6 +25,7 @@ export const PROJECT_FILE: FileKind = {
 
 export const ZIP_FILE: FileKind = { description: 'ZIP archive', mime: 'application/zip', extensions: ['.zip'] }
 
+export const WAV_FILE: FileKind = { description: 'WAV audio', mime: 'audio/wav', extensions: ['.wav'] }
 export const MIDI_FILE: FileKind = { description: 'MIDI file', mime: 'audio/midi', extensions: ['.mid'] }
 
 /** Save a file the best way the browser allows. Returns the file name used, or null if the player cancelled. */

@@ -122,6 +122,8 @@ export type EngineCommand =
    * the loop ends at the point the player heard, and restarts.
    */
   | { type: 'tapBase' }
+  /** Start or stop capturing the output (without the click), sent back as 'captured' events; stopping ends with 'captureEnd'. */
+  | { type: 'capture'; on: boolean }
   /** Report the playback position of one track (the one being edited), or of none. */
   | { type: 'watch'; id: TrackId | null }
 
@@ -135,5 +137,9 @@ export type EngineEvent =
   | { type: 'position'; id: TrackId; progress: number | null }
   /** Where the loop is, 0..1 through the base loop, about 60 times a second while it plays. null = stopped or no base. */
   | { type: 'loop'; progress: number | null }
+  /** A piece of the captured output, in order. */
+  | { type: 'captured'; frames: Float32Array }
+  /** Capturing has stopped and every piece has been sent. */
+  | { type: 'captureEnd' }
   /** A tap shortened the base loop to this many frames of the rendered loop. */
   | { type: 'loopEnd'; scene: SceneId; frames: number }

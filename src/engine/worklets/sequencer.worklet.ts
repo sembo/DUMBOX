@@ -23,6 +23,9 @@ const BEATS_PER_BAR = 4
 /** A second tap sooner than this restarts the loop instead of ending it. */
 const MIN_TAPPED_LOOP_SEC = 0.05
 
+/** Captured output is sent in pieces this long. */
+const CAPTURE_PIECE = 8192
+
 /** Notes of one track that can sound at once. */
 const MAX_VOICES = 8
 
@@ -87,6 +90,9 @@ class SequencerProcessor extends AudioWorkletProcessor {
   private loopWait = 0
   private loopReporting = false
   private metroOn = false
+  private capturing = false
+  private pieceBuf = new Float32Array(CAPTURE_PIECE)
+  private pieceFill = 0
   /** The own clock used while the loop is stopped: frames until the next click, the beat of the bar it is, and where the click being played has got to (-1: none). */
   private metroCountdown = 0
   private metroBeat = 0
@@ -275,6 +281,15 @@ class SequencerProcessor extends AudioWorkletProcessor {
         this.reportWait = 0
         this.reporting = false
         break
+      case 'capture':
+        if (cmd.on) {
+          this.pieceFill = 0
+        } else if (this.capturing) {
+          this.sendPiece()
+          this.send({ type: 'captureEnd' })
+        }
+        this.capturing = cmd.on
+        break
       case 'setLatency':
         this.latency = Math.max(0, Math.round(cmd.frames))
         break
@@ -360,6 +375,7 @@ class SequencerProcessor extends AudioWorkletProcessor {
     }
 
     this.renderAudition(left, n)
+    if (this.capturing) this.capture(left, n)
     this.renderMetronome(left, n, start, running)
 
     // Mono engine: copy to any further channels.
@@ -372,6 +388,21 @@ class SequencerProcessor extends AudioWorkletProcessor {
     this.reportPosition()
     this.reportLoop()
     return true
+  }
+
+  /** Collect the output (the click comes after this, so it is left out) and send it on in pieces. */
+  private capture(out: Float32Array, n: number) {
+    for (let i = 0; i < n; i++) {
+      this.pieceBuf[this.pieceFill++] = out[i]
+      if (this.pieceFill === CAPTURE_PIECE) this.sendPiece()
+    }
+  }
+
+  private sendPiece() {
+    if (this.pieceFill === 0) return
+    const frames = this.pieceBuf.slice(0, this.pieceFill)
+    this.pieceFill = 0
+    this.port.postMessage({ type: 'captured', frames } satisfies EngineEvent, [frames.buffer])
   }
 
   /**

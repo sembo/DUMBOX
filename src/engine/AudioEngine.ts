@@ -109,6 +109,10 @@ export class AudioEngine {
   noteOff(id: TrackId, note: number) {
     this.send({ type: 'noteOff', id, note })
   }
+  /** Capture what the engine plays (the click excluded) until `capture(false)`. The pieces arrive as events. */
+  capture(on: boolean) {
+    this.send({ type: 'capture', on })
+  }
   removeTrack(scene: SceneId, id: TrackId) {
     this.send({ type: 'removeTrack', scene, id })
   }
