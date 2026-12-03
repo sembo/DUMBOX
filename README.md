@@ -1,28 +1,60 @@
-# DumBox
+# DUMBOX
 
 A layered drum sampler / sequencer for Mac and iPhone, built as a PWA.
 
 Record a base loop, then stack tracks on top of it. Hits are placed by ear: press Play
 on a track while the loop runs and the hit lands where you pressed. Hold Delete to erase
-the hits you hear. Hits are only placed while INPUT is on; turn it off to practise.
+the hits you hear. Hits are only placed while INPUT is on (the red record-dot button; it turns red while on); turn it off to practise.
 No piano roll — each track only has an LED that lights when it sounds.
 
 ## Scenes
 
-A scene is one screen of tracks. DUP (next to INPUT) copies the current scene to a new last scene
-and switches to it. The scene buttons under the top bar switch scenes at once: the new scene plays
-from the playhead position the old one had reached. Each scene has its own tracks, hits, Mute/Solo
+A scene is one screen of tracks. The scene buttons under the top bar switch scenes at once: the new
+scene plays from the playhead position the old one had reached. At the right end of that row, the
+copy button copies the current scene to a new last scene and switches to it, and + adds an empty
+scene (nothing in it yet, so playback stops until a base is recorded). Each scene has its own tracks, hits, Mute/Solo
 and selection. Samples are shared between a scene and its copies; editing a track in one scene
 does not change the other. Scenes cannot be switched while recording or editing.
 
+### Longer scenes
+
+The − and + buttons to the right of the BASE track change how long the scene lasts. + pastes a copy
+of the scene's last pass (the base and every track's hits) after the end of the loop, so the loop is
+twice as long; pressing it again copies the pass that is now last (passes 1 and 2 become 1, 2, 2, then
+1, 2, 2, 2). Each copy then has its own hits: they can be played, erased and re-recorded without changing the
+other passes. − removes the last copy, with whatever is in it (it is greyed out while there is only one
+pass). A scene can be up to 16 passes long. The metronome keeps the tempo of one pass, and the loop
+position bar covers the whole length. A MIDI export of the scene has one bar per pass.
+
 ## Metronome
 
-The metronome button (between INPUT and DUP) turns the click on and off. Its beats come from the
+The metronome button (next to INPUT) turns the click on and off. Its beats come from the
 base track: the length of the base loop is four beats, so there is no tempo setting, and it cannot
 be turned on until a base has been recorded. The loop start is beat 1 (a higher click); the other
 three beats divide the loop evenly, so the click always stays with the loop. Change the length of
 the base (trim, pitch, or the tap in the base editor) and the tempo follows. While the loop is
 stopped the click keeps going at the same tempo. The on/off state is not saved in the project.
+
+## Loop position
+
+While the loop plays, a thin bar at the bottom of the BASE track shows where in the loop it is (a
+marker on a thin line). It is only a display, and it is delayed to match what you hear, like the LED. It follows the loop even when the base is muted.
+
+## On-screen keyboard
+
+The keyboard button (left of the ⋯ button) opens a piano keyboard at the bottom of the screen (two octaves and
+a C). Pressing its keys plays the selected track's sample at that pitch, exactly like a MIDI keyboard
+does (and with INPUT on it records the notes onto the loop), at a fixed velocity of 100. While it is
+open, the computer keys also play it, laid out like a piano (the letters are printed on the keys):
+
+| Row | Keys |
+| --- | --- |
+| White keys | Z X C V B N M , . / |
+| Black keys | S D · G H J · L ; |
+
+**−** and **+** (or the buttons above the keys) move the keyboard down and up an octave. Its lowest C
+starts at C4, middle C, the sample's own pitch. While the keyboard is open S and M play notes instead
+of Solo and Mute; every other key works as usual.
 
 ## MIDI keyboard
 
@@ -30,12 +62,33 @@ In Chrome (and other Chromium browsers; not Safari or iPhone), press CONNECT in 
 row and allow MIDI once; after that it connects by itself. A key plays the **selected** track's
 sample at that pitch: middle C (note 60) plays it unchanged, other keys play it faster or slower
 (pitch and length change together, like PITCH). Up to 8 notes sound at once per track. Velocity sets
-the volume. The sample plays to its end whatever the key does. Notes you play are heard even if the track
+the volume. Unless the track has a release (see below), the sample plays to its end whatever the key does. Notes you play are heard even if the track
 is muted (or another track is soloed); only the notes already placed on the loop stay silent. The Play
 button and Space work the same way. With INPUT on, the notes you play are
 placed on the loop with their pitch and velocity, like button presses; Delete erases them as usual.
 The base has no notes to play: select a track that has a sound (the menu's MIDI row shows the last key
 and where it went, so you can tell whether keys arrive).
+
+## Envelope: attack, decay, release
+
+Each track's editor draws an envelope over the waveform, with a handle for each part to drag with the
+mouse or a finger (the base has none):
+
+- **Attack** (top-left handle): drag it right to fade the sound in over a longer time.
+- **Decay** (the handle at the right): drag it left to end the fall sooner, and down to fall to a
+  lower level (it holds that level, the sustain, to the end). At the top right there is no decay.
+- **Release** (the handle at the bottom right): drag it left to give the sound a fade-out after the
+  key is let go. At the right edge it is off. It is drawn as the fade a note-off at the end would give.
+
+Double-click (double-tap) a handle to put it back. The line under the waveform gives the times. They
+are fractions of the sound's length, so they follow the trim, and they run in real time whatever note
+is played (a high note does not shorten them). With REVERSE on, the envelope starts at the right.
+
+The release answers to the note-off of the MIDI keyboard and of the on-screen keyboard (including its
+computer keys): letting go of a key fades the note out over the release time. Without a release, a
+note-off does nothing, as before. The Play button and Space, and notes already placed on the loop,
+have no note-off, so they play through (with the attack and decay). The WAV export has the attack and
+decay applied; the release is left out, because it depends on when a note ends.
 
 ## Projects
 
@@ -46,7 +99,38 @@ once. Opening replaces the current project after a confirmation, and starts stop
 You can also drop a `.dumbox` file on the window. Files saved earlier as `.drumbox` still open. On a phone, SAVE opens the share sheet.
 Projects saved at another sample rate are converted when opened.
 
+## Export to another sequencer
+
+The ⋯ menu's EXPORT row has MIDI and WAV. They are meant to be used together: load the WAV files
+into a sampler in another sequencer and play them with the MIDI file to rebuild the scene there.
+
+**MIDI** saves the current scene as a Standard MIDI File (`.mid`). The
+file is one bar of 4/4 (one pass of the loop), so a DAW can loop it. There is no tempo setting here,
+so the tempo is the one the metronome uses: four beats per base loop. Each track becomes a MIDI track
+(named after it, on its own channel; channel 10 is skipped because it is the drum channel), with
+every hit's note and velocity. The base is one note (C) held for the whole bar. Hits are written as
+sixteenth-note triggers, and tracks with no hits are left out. Mute and Solo are ignored, and hits
+outside the base's trim are not exported. Middle C (note 60) is a sample at its own pitch, so in a
+sampler set the sample's root note to C3 or C4, depending on the DAW.
+
+**WAV** saves one ZIP with a WAV file for every sound the scene uses: the base, and each track that
+has hits. Each file has everything applied (trim, reverse, pitch and all effects), so it sounds as it
+does here when played at note 60. They are 24-bit mono, at the recording's sample rate; anything
+louder than full scale (from DRIVE or LEVEL) is clipped. File names are numbered in stack order
+("01 BASE.wav", "02 Snare.wav") and the MIDI tracks have the same names, so they pair up.
+
 Double-click (or double-tap) a slider to put it back to its default value.
+
+## Erasing everything, and generated sounds
+
+- **Delete All**: double-click (double-tap) a track's erase button to erase every hit of that track, in
+  every pass of a longer scene. Right-clicking the button opens a menu with Delete All too.
+- **Generated sounds**: right-click a Rec button for a menu that fills the track with a generated
+  sound instead of a recording: Insert Sine, Triangle, Square, Saw or Noise. It lasts 2 seconds (a
+  tone is A3, 220 Hz, a whole number of cycles, so it loops without a seam) at half of full scale. It
+  replaces the track's sound like a new recording does, hits stay, and trim, pitch and the effects
+  work on it as usual. On a phone, which has no right button, long-press Rec for the same menu.
+  Esc or a click elsewhere closes a menu.
 
 ## Audio files
 
@@ -64,7 +148,9 @@ Keys act on the selected track (the one last touched).
 | R | Start / stop recording (in the editor: re-record that track) |
 | S / M | Solo / Mute the selected track |
 | E | Open / close the editor |
-| Esc | Input mode on / off |
+| Esc | Input mode on / off (closes an open menu first) |
+| Z X C V B N M … | Play notes, while the on-screen keyboard is open (see above) |
+| − / + | Octave of the on-screen keyboard down / up, while it is open |
 | Up / Down | Select the track above / below |
 | Enter | Start / stop the loop |
 
@@ -89,10 +175,12 @@ Microphone access needs HTTPS (or localhost), so test on iPhone from the deploye
 - `src/engine/` — audio engine, independent of the UI (planned to be ported to native Swift)
   - `types.ts` — data types and the command/event protocol
   - `dsp/effects.ts` — trimming and effects as pure functions on Float32Array
+  - `dsp/generate.ts` — generated sounds (tones, noise), the same way
   - `worklets/` — audio-thread code: sequencer and recorder
   - `AudioEngine.ts` — main-thread facade
 - `src/app/studio.svelte.ts` — app state and actions; the only place that talks to the engine
 - `src/app/keyboard.ts` — key bindings
+- `src/app/menu.svelte.ts` — the context menu state
 - `src/project/` — the project file: `project.ts` (format), `zip.ts`, `wav.ts`, `files.ts` (save / pick a file)
-- `src/ui/` — Svelte components
+- `src/ui/` — Svelte components (`Keyboard.svelte` is the on-screen keyboard)
 - `src/app.css` — design tokens (colors, sizes)

@@ -103,6 +103,12 @@ export class AudioEngine {
   setHits(scene: SceneId, id: TrackId, hits: Hit[]) {
     this.send({ type: 'setHits', scene, id, hits })
   }
+  setEnvelope(scene: SceneId, id: TrackId, e: { attack: number; decay: number; sustain: number; release: number }) {
+    this.send({ type: 'setEnvelope', scene, id, ...e })
+  }
+  noteOff(id: TrackId, note: number) {
+    this.send({ type: 'noteOff', id, note })
+  }
   removeTrack(scene: SceneId, id: TrackId) {
     this.send({ type: 'removeTrack', scene, id })
   }
@@ -114,6 +120,9 @@ export class AudioEngine {
   }
   selectScene(scene: SceneId) {
     this.send({ type: 'selectScene', scene })
+  }
+  setRepeats(scene: SceneId, repeats: number) {
+    this.send({ type: 'setRepeats', scene, repeats })
   }
   play() {
     this.send({ type: 'play' })

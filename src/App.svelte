@@ -1,9 +1,12 @@
 <script lang="ts">
   import { keyDown, keyUp, releaseAll } from './app/keyboard'
   import { studio } from './app/studio.svelte'
+  import { BASE_ID, MAX_REPEATS } from './engine/types'
   import { doubleTap } from './ui/doubleTap'
+  import ContextMenu from './ui/ContextMenu.svelte'
   import Editor from './ui/Editor.svelte'
   import Icon from './ui/Icon.svelte'
+  import Keyboard from './ui/Keyboard.svelte'
   import Led from './ui/Led.svelte'
   import TrackPanel from './ui/TrackPanel.svelte'
 
@@ -63,11 +66,18 @@
         <Icon name={studio.playing ? 'stop' : 'play'} />
       </button>
       <Led count={studio.flashes.base ?? 0} />
-      <button class="btn input" class:on={studio.inputOn} aria-pressed={studio.inputOn} onclick={() => studio.toggleInput()}>
-        INPUT
+      <!-- A record dot: red on the usual button grey while off; when on, the button turns red and the dot white. -->
+      <button
+        class="btn input"
+        class:on={studio.inputOn}
+        aria-label="Input"
+        aria-pressed={studio.inputOn}
+        onclick={() => studio.toggleInput()}
+      >
+        <Icon name="rec" size={22} />
       </button>
       <button
-        class="btn metronome"
+        class="btn tool"
         class:on={studio.metronomeOn}
         aria-label="Metronome"
         aria-pressed={studio.metronomeOn}
@@ -76,15 +86,16 @@
       >
         <Icon name="metronome" size={20} />
       </button>
-      <button
-        class="btn input"
-        aria-label="Duplicate scene"
-        disabled={!studio.hasBase || studio.recordingId !== null}
-        onclick={() => studio.duplicateScene()}
-      >
-        DUP
-      </button>
       <span class="spacer"></span>
+      <button
+        class="btn tool"
+        class:on={studio.keyboardOpen}
+        aria-label="Keyboard"
+        aria-pressed={studio.keyboardOpen}
+        onclick={() => studio.toggleKeyboard()}
+      >
+        <Icon name="keyboard" size={20} />
+      </button>
       <button class="btn icon" class:active={showSettings} aria-label="Settings" onclick={() => (showSettings = !showSettings)}>
         <Icon name="more" />
       </button>
@@ -103,6 +114,23 @@
           {i + 1}
         </button>
       {/each}
+      <!-- Copy the current scene / add an empty one. Outlined, so they read as actions, not scenes. -->
+      <button
+        class="btn scene outlined"
+        aria-label="Duplicate scene"
+        disabled={!studio.hasBase || studio.recordingId !== null}
+        onclick={() => studio.duplicateScene()}
+      >
+        <Icon name="duplicate" size={18} />
+      </button>
+      <button
+        class="btn scene outlined"
+        aria-label="Add empty scene"
+        disabled={studio.recordingId !== null}
+        onclick={() => studio.addScene()}
+      >
+        <Icon name="add" size={18} />
+      </button>
     </div>
 
     {#if showSettings}
@@ -139,13 +167,43 @@
           <button class="btn" disabled={studio.isEmpty} onclick={() => studio.saveProject()}>SAVE</button>
           <button class="btn" disabled={studio.recordingId !== null} onclick={() => studio.pickProject()}>OPEN</button>
         </div>
+        <div class="project">
+          <span>EXPORT</span>
+          <button class="btn" disabled={!studio.hasBase} onclick={() => studio.exportMidi()}>MIDI</button>
+          <button class="btn" disabled={!studio.hasBase} onclick={() => studio.exportSamples()}>WAV</button>
+        </div>
       </div>
     {/if}
 
     <!-- Tracks stack upward: the base sits at the bottom, new tracks pile on top. -->
     <div class="stack">
       {#each studio.tracks as track (track.id)}
-        <TrackPanel {track} />
+        {#if track.id === BASE_ID}
+          <!-- The scene's length: each + pastes another copy of the scene after it, - removes the last copy. -->
+          <div class="baserow">
+            <TrackPanel {track} />
+            <div class="extend" role="group" aria-label="Scene length">
+              <button
+                class="btn"
+                aria-label="Remove last copy"
+                disabled={studio.scene.repeats <= 1 || studio.recordingId !== null}
+                onclick={() => studio.shrinkScene()}
+              >
+                <Icon name="minus" size={18} />
+              </button>
+              <button
+                class="btn"
+                aria-label="Copy scene and append"
+                disabled={!studio.hasBase || studio.recordingId !== null || studio.scene.repeats >= MAX_REPEATS}
+                onclick={() => studio.extendScene()}
+              >
+                <Icon name="add" size={18} />
+              </button>
+            </div>
+          </div>
+        {:else}
+          <TrackPanel {track} />
+        {/if}
       {/each}
       <!-- The space the next track will take. Appears once there is a base to build on. -->
       {#if studio.hasBase}
@@ -154,6 +212,10 @@
         </button>
       {/if}
     </div>
+    <!-- Room for the on-screen keyboard, so it never covers the tracks. -->
+    {#if studio.keyboardOpen}
+      <div class="kb-room"></div>
+    {/if}
   </main>
 
   {#if studio.editing}
@@ -161,12 +223,18 @@
   {/if}
 {/if}
 
+<ContextMenu />
+
+{#if studio.engine && studio.keyboardOpen}
+  <Keyboard />
+{/if}
+
 {#if studio.notice}
-  <div class="notice">{studio.notice}</div>
+  <div class="notice" class:above-keyboard={studio.keyboardOpen}>{studio.notice}</div>
 {/if}
 
 {#if studio.error}
-  <button class="error" onclick={() => (studio.error = null)}>{studio.error}</button>
+  <button class="error" class:above-keyboard={studio.keyboardOpen} onclick={() => (studio.error = null)}>{studio.error}</button>
 {/if}
 
 <style>
@@ -192,7 +260,8 @@
     color: var(--text-dim);
   }
   main {
-    max-width: var(--max-width);
+    /* Room for the column beside the base track, so the tracks keep their width. */
+    max-width: calc(var(--max-width) + var(--side-width) + var(--gap));
     margin: 0 auto;
     min-height: 100dvh;
     display: flex;
@@ -218,17 +287,16 @@
   }
   .input {
     flex-shrink: 0;
-    padding: 0 10px;
-    font-size: 11px;
-    letter-spacing: 0.16em;
-    color: var(--text-dim);
+    width: 48px;
+    padding: 0;
+    color: var(--rec);
   }
-  .metronome {
+  .tool {
     flex-shrink: 0;
     width: 40px;
     color: var(--text-dim);
   }
-  .metronome.on {
+  .tool.on {
     background: var(--accent);
     color: var(--bg);
   }
@@ -253,6 +321,13 @@
     color: var(--text-dim);
     font-variant-numeric: tabular-nums;
   }
+  .scene.outlined {
+    background: transparent;
+    border: 1.5px solid var(--outline);
+  }
+  .scene.outlined:disabled {
+    opacity: 0.4;
+  }
   .scene.current {
     background: var(--accent);
     color: var(--bg);
@@ -270,6 +345,10 @@
     display: flex;
     flex-direction: column;
     gap: var(--gap);
+    /* A rounded frame, so the settings read as a separate panel. */
+    padding: 12px;
+    border: 1px solid var(--outline);
+    border-radius: var(--radius);
   }
   .midi {
     display: grid;
@@ -325,6 +404,28 @@
     justify-content: flex-start;
     gap: var(--gap);
     overflow-y: auto;
+    /* The column beside the base track lives in this space. */
+    padding-right: calc(var(--side-width) + var(--gap));
+  }
+  .baserow {
+    position: relative;
+    flex-shrink: 0;
+  }
+  .extend {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: calc(100% + var(--gap));
+    width: var(--side-width);
+    display: flex;
+    flex-direction: column;
+    gap: var(--gap);
+  }
+  .extend .btn {
+    flex: 1;
+    height: auto;
+    min-height: 0;
+    padding: 0;
   }
   .next {
     flex-shrink: 0;
@@ -340,6 +441,10 @@
   }
   .next:active {
     background: var(--btn);
+  }
+  .kb-room {
+    flex-shrink: 0;
+    height: var(--keyboard-height);
   }
   .drop {
     position: fixed;
@@ -369,6 +474,10 @@
     text-align: center;
     z-index: 20;
     pointer-events: none;
+  }
+  .notice.above-keyboard,
+  .error.above-keyboard {
+    bottom: calc(var(--keyboard-height) + var(--gap));
   }
   .error {
     position: fixed;

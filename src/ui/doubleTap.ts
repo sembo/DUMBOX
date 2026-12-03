@@ -12,10 +12,13 @@ export function doubleTap(node: HTMLElement, handler: () => void) {
   let lastTap = 0
 
   const down = (e: PointerEvent) => {
+    if (e.button !== 0) return
     downX = e.clientX
     downY = e.clientY
   }
   const up = (e: PointerEvent) => {
+    // Only the primary button: a right-click opens a menu, it is not half of a double click.
+    if (e.button !== 0) return
     if (Math.hypot(e.clientX - downX, e.clientY - downY) > MAX_MOVE_PX) {
       lastTap = 0
       return

@@ -11,6 +11,7 @@ import {
   type SceneId,
   type TrackId,
 } from '../types'
+import { envelopeLevel, isFlat, NO_ENVELOPE, type Envelope } from '../dsp/envelope'
 
 /** Length of one metronome click, and the pitch of a normal and an accented click. */
 const CLICK_SEC = 0.04
@@ -28,6 +29,13 @@ const MAX_VOICES = 8
 /** One sounding note: a read position in the sample (fractional, since other pitches step by other amounts). */
 interface Voice {
   note: number
+  /** Output frames since the note started, for the envelope. */
+  age: number
+  /** After a note-off with a release: fading out, from level `relFrom`, `rel` going from 1 to 0 by `relStep` a frame. */
+  releasing: boolean
+  relFrom: number
+  rel: number
+  relStep: number
   /** Played live by the player, so Mute and Solo do not silence it. */
   live: boolean
   pos: number
@@ -43,16 +51,19 @@ interface TrackState {
   voices: Voice[]
   deleting: boolean
   audible: boolean
+  env: Envelope
 }
 
 interface SceneState {
   base: Float32Array | null
+  /** The loop is this many passes of the base. */
+  repeats: number
   baseAudible: boolean
   tracks: Map<TrackId, TrackState>
 }
 
 function newScene(): SceneState {
-  return { base: null, baseAudible: true, tracks: new Map() }
+  return { base: null, repeats: 1, baseAudible: true, tracks: new Map() }
 }
 
 class SequencerProcessor extends AudioWorkletProcessor {
@@ -73,6 +84,8 @@ class SequencerProcessor extends AudioWorkletProcessor {
   private watchId: TrackId | null = null
   private reportWait = 0
   private reporting = false
+  private loopWait = 0
+  private loopReporting = false
   private metroOn = false
   /** The own clock used while the loop is stopped: frames until the next click, the beat of the bar it is, and where the click being played has got to (-1: none). */
   private metroCountdown = 0
@@ -119,14 +132,15 @@ class SequencerProcessor extends AudioWorkletProcessor {
   private track(id: TrackId, scene: SceneState = this.scene): TrackState {
     let t = scene.tracks.get(id)
     if (!t) {
-      t = { sample: null, hits: [], voices: [], deleting: false, audible: true }
+      t = { sample: null, hits: [], voices: [], deleting: false, audible: true, env: NO_ENVELOPE }
       scene.tracks.set(id, t)
     }
     return t
   }
 
+  /** The whole loop: every pass of the base. */
   private get loopLen(): number {
-    return this.base?.length ?? 0
+    return (this.base?.length ?? 0) * this.scene.repeats
   }
 
   private handle(cmd: EngineCommand) {
@@ -137,6 +151,32 @@ class SequencerProcessor extends AudioWorkletProcessor {
         if (sc === this.scene) {
           if (this.loopLen > 0) this.playhead %= this.loopLen
           else this.playhead = 0
+        }
+        break
+      }
+      case 'setRepeats': {
+        const sc = this.sceneOf(cmd.scene)
+        sc.repeats = Math.max(1, Math.round(cmd.repeats))
+        if (sc === this.scene) {
+          if (this.loopLen > 0) this.playhead %= this.loopLen
+          else this.playhead = 0
+        }
+        break
+      }
+      case 'setEnvelope': {
+        const t = this.track(cmd.id, this.sceneOf(cmd.scene))
+        t.env = { attack: cmd.attack, decay: cmd.decay, sustain: cmd.sustain, release: cmd.release }
+        break
+      }
+      case 'noteOff': {
+        const t = this.track(cmd.id)
+        if (t.env.release <= 0) break
+        // Only live notes have a note-off; placed hits play out.
+        const v = t.voices.find((x) => x.note === cmd.note && x.live && !x.releasing)
+        if (v) {
+          v.releasing = true
+          v.relFrom = envelopeLevel(v.age, t.env)
+          v.relStep = 1 / t.env.release
         }
         break
       }
@@ -165,6 +205,7 @@ class SequencerProcessor extends AudioWorkletProcessor {
         const from = this.sceneOf(cmd.from)
         const copy = newScene()
         copy.base = from.base
+        copy.repeats = from.repeats
         copy.baseAudible = from.baseAudible
         for (const [id, t] of from.tracks) {
           copy.tracks.set(id, { ...t, hits: t.hits.slice(), voices: [], deleting: false })
@@ -262,7 +303,8 @@ class SequencerProcessor extends AudioWorkletProcessor {
     if (heard >= sampleRate * MIN_TAPPED_LOOP_SEC && heard < base.length) {
       // Cut right away so the new loop is in time; the main thread then sends the re-rendered buffer and hits.
       this.base = base.subarray(0, heard)
-      for (const t of this.tracks.values()) t.hits = t.hits.filter((h) => h.at < heard)
+      // In an extended scene the hits of the later passes are re-placed by the main thread right after.
+      if (this.scene.repeats === 1) for (const t of this.tracks.values()) t.hits = t.hits.filter((h) => h.at < heard)
       this.tapElapsed = null
       this.send({ type: 'loopEnd', scene: this.activeId, frames: heard })
     } else {
@@ -287,7 +329,7 @@ class SequencerProcessor extends AudioWorkletProcessor {
     if (running && this.base) {
       const base = this.base
       if (this.baseAudible) {
-        for (let i = 0; i < n; i++) left[i] += base[(start + i) % len]
+        for (let i = 0; i < n; i++) left[i] += base[((start + i) % len) % base.length]
       }
       if (this.baseAudible && windowOffset(0, start, n, len) >= 0) this.send({ type: 'fired', id: BASE_ID })
     }
@@ -328,6 +370,7 @@ class SequencerProcessor extends AudioWorkletProcessor {
       if (this.tapElapsed !== null) this.tapElapsed += n
     }
     this.reportPosition()
+    this.reportLoop()
     return true
   }
 
@@ -344,13 +387,17 @@ class SequencerProcessor extends AudioWorkletProcessor {
       return
     }
     const clickFrames = Math.round(sampleRate * CLICK_SEC)
-    const beatFrames = Math.max(1, Math.round(len / BEATS_PER_BAR))
-    // Beats of the loop that start inside this block: [offset in block, beat number].
+    // The tempo belongs to one pass of the base; an extended scene just has more bars.
+    const bar = this.base!.length
+    const beatFrames = Math.max(1, Math.round(bar / BEATS_PER_BAR))
+    // Beats of the loop that start inside this block: [offset in block, beat number within its bar].
     const beats: [number, number][] = []
     if (running) {
-      for (let k = 0; k < BEATS_PER_BAR; k++) {
-        const off = windowOffset(Math.floor((len * k) / BEATS_PER_BAR), start, n, len)
-        if (off >= 0) beats.push([off, k])
+      for (let b = 0; b < len / bar; b++) {
+        for (let k = 0; k < BEATS_PER_BAR; k++) {
+          const off = windowOffset(b * bar + Math.floor((bar * k) / BEATS_PER_BAR), start, n, len)
+          if (off >= 0) beats.push([off, k])
+        }
       }
       // Whenever the loop stops, the own clock starts with a new bar.
       this.metroSync = true
@@ -396,7 +443,12 @@ class SequencerProcessor extends AudioWorkletProcessor {
     const buf = this.bufferOf(this.auditionId)
     if (buf) {
       const count = Math.min(n, buf.length - this.auditionPos)
-      for (let i = 0; i < count; i++) out[i] += buf[this.auditionPos + i]
+      const env = this.auditionId === BASE_ID ? NO_ENVELOPE : (this.tracks.get(this.auditionId)?.env ?? NO_ENVELOPE)
+      const flat = isFlat(env)
+      for (let i = 0; i < count; i++) {
+        const at = this.auditionPos + i
+        out[i] += buf[at] * (flat ? 1 : envelopeLevel(at, env))
+      }
       this.auditionPos += n
     }
     if (!buf || this.auditionPos >= buf.length) this.auditionId = null
@@ -406,10 +458,25 @@ class SequencerProcessor extends AudioWorkletProcessor {
     const buf = this.bufferOf(id)
     if (!buf) return null
     if (this.auditionId === id) return this.auditionPos / buf.length
-    if (id === BASE_ID) return this.playing && this.baseAudible ? this.playhead / buf.length : null
+    if (id === BASE_ID) return this.playing && this.baseAudible ? (this.playhead % buf.length) / buf.length : null
     const t = this.tracks.get(id)
     const voice = t?.voices[t.voices.length - 1]
     return t && voice && (t.audible || voice.live) ? voice.pos / buf.length : null
+  }
+
+  /** The loop position, for the bar under the base. Reported whether or not the base is audible. */
+  private reportLoop() {
+    const len = this.loopLen
+    if (!this.playing || len === 0) {
+      if (this.loopReporting) this.send({ type: 'loop', progress: null })
+      this.loopReporting = false
+      this.loopWait = 0
+      return
+    }
+    if (this.loopWait-- > 0) return
+    this.loopWait = 5
+    this.loopReporting = true
+    this.send({ type: 'loop', progress: this.playhead / len })
   }
 
   /** About 60 reports a second while sounding, plus one when the sound stops. */
@@ -443,7 +510,18 @@ function startVoice(t: TrackState, note: number, velocity: number, live = false)
   const same = t.voices.findIndex((v) => v.note === note && v.live === live)
   if (same >= 0) t.voices.splice(same, 1)
   else if (t.voices.length >= MAX_VOICES) t.voices.shift()
-  t.voices.push({ note, live, pos: 0, step: Math.pow(2, (note - ROOT_NOTE) / 12), gain: velocity / 127 })
+  t.voices.push({
+    note,
+    age: 0,
+    releasing: false,
+    relFrom: 1,
+    rel: 1,
+    relStep: 0,
+    live,
+    pos: 0,
+    step: Math.pow(2, (note - ROOT_NOTE) / 12),
+    gain: velocity / 127,
+  })
 }
 
 /** Render one track's voices into `out`, starting each hit at its offset. Pitch is the speed of reading the sample. */
@@ -453,6 +531,7 @@ function renderVoices(t: TrackState, out: Float32Array, n: number, starts: Start
     t.voices = []
     return
   }
+  const flat = isFlat(t.env)
   let next = 0
   for (let i = 0; i < n; i++) {
     while (next < starts.length && starts[next].off === i) {
@@ -465,7 +544,16 @@ function renderVoices(t: TrackState, out: Float32Array, n: number, starts: Start
       const at = Math.floor(v.pos)
       const a = s[at]
       const b = at + 1 < s.length ? s[at + 1] : 0
-      if (t.audible || v.live) sum += (a + (b - a) * (v.pos - at)) * v.gain
+      let level = 1
+      if (v.releasing) {
+        level = v.relFrom * v.rel * v.rel
+        v.rel -= v.relStep
+        if (v.rel <= 0) v.pos = s.length // faded out: the voice ends
+      } else {
+        if (!flat) level = envelopeLevel(v.age, t.env)
+        v.age++
+      }
+      if (t.audible || v.live) sum += (a + (b - a) * (v.pos - at)) * v.gain * level
       v.pos += v.step
     }
     out[i] += sum

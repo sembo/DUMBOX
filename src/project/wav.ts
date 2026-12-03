@@ -27,6 +27,36 @@ export function encodeWav(samples: Float32Array, sampleRate: number): Uint8Array
   return out
 }
 
+/** 24-bit PCM, which every sampler and DAW reads. Samples beyond full scale are clipped. */
+export function encodeWavPcm24(samples: Float32Array, sampleRate: number): Uint8Array {
+  const dataBytes = samples.length * 3
+  const out = new Uint8Array(44 + dataBytes)
+  const view = new DataView(out.buffer)
+  const tag = (at: number, text: string) => [...text].forEach((c, i) => (out[at + i] = c.charCodeAt(0)))
+
+  tag(0, 'RIFF')
+  view.setUint32(4, out.length - 8, true)
+  tag(8, 'WAVE')
+  tag(12, 'fmt ')
+  view.setUint32(16, 16, true)
+  view.setUint16(20, 1, true) // PCM
+  view.setUint16(22, 1, true) // mono
+  view.setUint32(24, sampleRate, true)
+  view.setUint32(28, sampleRate * 3, true)
+  view.setUint16(32, 3, true)
+  view.setUint16(34, 24, true)
+  tag(36, 'data')
+  view.setUint32(40, dataBytes, true)
+  for (let i = 0; i < samples.length; i++) {
+    const v = Math.round(Math.max(-1, Math.min(1, samples[i])) * 8388607)
+    const at = 44 + i * 3
+    out[at] = v & 0xff
+    out[at + 1] = (v >> 8) & 0xff
+    out[at + 2] = (v >> 16) & 0xff
+  }
+  return out
+}
+
 /** Reads PCM (16/24/32 bit) and 32-bit float WAV files; several channels are averaged to mono. */
 export function decodeWav(bytes: Uint8Array): { samples: Float32Array; sampleRate: number } {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)

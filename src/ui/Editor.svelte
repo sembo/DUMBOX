@@ -1,6 +1,6 @@
 <script lang="ts">
   import { studio, type Track } from '../app/studio.svelte'
-  import { filterSetting, pitchRatio, pitchSemitones } from '../engine/dsp/effects'
+  import { filterSetting, pitchRatio, pitchSemitones, renderedLength } from '../engine/dsp/effects'
   import { BASE_ID, DEFAULT_FX, type FxKnob, type FxParams } from '../engine/types'
   import { doubleTap } from './doubleTap'
   import Icon from './Icon.svelte'
@@ -39,6 +39,13 @@
   const recording = $derived(studio.recordingId === track.id)
   // Keep at least 10 ms so a trim can never produce an empty loop.
   const minFrames = $derived(Math.round(sample.sampleRate * 0.01))
+  // The envelope readout: its times are fractions of the sound's length, shown in seconds.
+  const envelopeText = $derived.by(() => {
+    const { attack, decay, sustain, release } = sample.fx
+    const length = renderedLength(sample) / sample.sampleRate
+    const t = (fraction: number) => `${(fraction * length).toFixed(2)}s`
+    return `A ${t(attack)}  ·  D ${t(decay - attack)}  ·  S ${Math.round(sustain * 100)}%  ·  R ${release > 0 ? t(release) : 'OFF'}`
+  })
   const seconds = $derived(
     ((sample.trimEnd - sample.trimStart) / pitchRatio(sample.fx) / sample.sampleRate).toFixed(2),
   )
@@ -61,7 +68,13 @@
       {minFrames}
       progress={studio.position !== null && sample.fx.reverse ? 1 - studio.position : studio.position}
       onchange={(s, e) => studio.setTrim(track.id, s, e)}
+      envelope={isBase ? null : sample.fx}
+      reverse={sample.fx.reverse}
+      onenvelope={(patch) => studio.setEnvelope(track.id, patch)}
     />
+    {#if !isBase}
+      <div class="envelope-text">{envelopeText}</div>
+    {/if}
 
     <div class="actions">
       <button
@@ -146,6 +159,14 @@
     gap: 10px;
   }
   .name,
+  .envelope-text {
+    margin-top: -4px;
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    color: var(--text-dim);
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
   .len {
     font-size: 12px;
     letter-spacing: 0.12em;

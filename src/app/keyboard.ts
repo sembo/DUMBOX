@@ -1,6 +1,7 @@
 // Keyboard control. All key bindings live here; they act on the selected track.
 
 import { BASE_ID } from '../engine/types'
+import { menu } from './menu.svelte'
 import { studio } from './studio.svelte'
 
 /** What a key does on key-down. May return what releasing the key must undo. */
@@ -18,9 +19,54 @@ function isTyping(e: KeyboardEvent): boolean {
   return t instanceof HTMLTextAreaElement || (t instanceof HTMLInputElement && t.type === 'text')
 }
 
+/**
+ * The on-screen keyboard's computer keys, as semitones above its lowest C. Two rows laid out like a piano:
+ * the Z row is the white keys, and the A row above it holds the black keys between them (S is C#, D is D#, ...).
+ */
+export const NOTE_KEYS = [
+  { code: 'KeyZ', offset: 0, label: 'Z' },
+  { code: 'KeyS', offset: 1, label: 'S' },
+  { code: 'KeyX', offset: 2, label: 'X' },
+  { code: 'KeyD', offset: 3, label: 'D' },
+  { code: 'KeyC', offset: 4, label: 'C' },
+  { code: 'KeyV', offset: 5, label: 'V' },
+  { code: 'KeyG', offset: 6, label: 'G' },
+  { code: 'KeyB', offset: 7, label: 'B' },
+  { code: 'KeyH', offset: 8, label: 'H' },
+  { code: 'KeyN', offset: 9, label: 'N' },
+  { code: 'KeyJ', offset: 10, label: 'J' },
+  { code: 'KeyM', offset: 11, label: 'M' },
+  { code: 'Comma', offset: 12, label: ',' },
+  { code: 'KeyL', offset: 13, label: 'L' },
+  { code: 'Period', offset: 14, label: '.' },
+  { code: 'Semicolon', offset: 15, label: ';' },
+  { code: 'Slash', offset: 16, label: '/' },
+]
+const NOTE_OF_KEY = new Map(NOTE_KEYS.map((k) => [k.code, k.offset]))
+
+/** While the keyboard is open: the octave keys (by the character, so they work on any layout) and the note keys. */
+function keyboardAction(code: string, e: KeyboardEvent): Action | null {
+  if (e.key === '-' || e.key === '_' || code === 'NumpadSubtract') return () => studio.shiftOctave(-1)
+  if (e.key === '+' || e.key === '=' || code === 'NumpadAdd') return () => studio.shiftOctave(1)
+  const offset = NOTE_OF_KEY.get(code)
+  if (offset === undefined) return null
+  const note = studio.keyboardBase + offset
+  if (note > 127) return null
+  return () => {
+    studio.softKeyOn(note)
+    return () => studio.softKeyOff(note)
+  }
+}
+
 function actionFor(code: string, e: KeyboardEvent): Action | null {
   const editing = studio.editingId
   const id = studio.selectedId
+
+  // With the keyboard open its keys come first: S and M play notes instead of Solo and Mute.
+  if (studio.keyboardOpen) {
+    const action = keyboardAction(code, e)
+    if (action) return action
+  }
 
   switch (code) {
     case 'Space':
@@ -69,6 +115,12 @@ export function keyDown(e: KeyboardEvent) {
     if (e.repeat) return
     if (e.code === 'KeyS') void studio.saveProject()
     else void studio.pickProject()
+    return
+  }
+  // An open menu takes Escape for itself (the key that usually switches INPUT); other keys carry on as usual.
+  if (menu.shown && e.code === 'Escape') {
+    e.preventDefault()
+    menu.close()
     return
   }
   // Leave other browser shortcuts such as Cmd+R alone.

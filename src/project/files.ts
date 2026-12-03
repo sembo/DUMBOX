@@ -10,15 +10,32 @@ type SavePicker = (options: object) => Promise<SaveHandle>
 
 const isCancel = (e: unknown) => e instanceof DOMException && e.name === 'AbortError'
 
+/** What kind of file is being saved: shown in the "Save as" dialog and used as the download's type. */
+export interface FileKind {
+  description: string
+  mime: string
+  extensions: string[]
+}
+
+export const PROJECT_FILE: FileKind = {
+  description: 'DUMBOX project',
+  mime: 'application/octet-stream',
+  extensions: ['.dumbox', '.drumbox'],
+}
+
+export const ZIP_FILE: FileKind = { description: 'ZIP archive', mime: 'application/zip', extensions: ['.zip'] }
+
+export const MIDI_FILE: FileKind = { description: 'MIDI file', mime: 'audio/midi', extensions: ['.mid'] }
+
 /** Save a file the best way the browser allows. Returns the file name used, or null if the player cancelled. */
-export async function saveFile(bytes: Uint8Array, name: string): Promise<string | null> {
+export async function saveFile(bytes: Uint8Array, name: string, kind: FileKind = PROJECT_FILE): Promise<string | null> {
   // Desktop Chrome: a real "Save as" dialog.
   const picker = (window as unknown as { showSaveFilePicker?: SavePicker }).showSaveFilePicker
   if (picker) {
     try {
       const handle = await picker({
         suggestedName: name,
-        types: [{ description: 'DumBox project', accept: { 'application/octet-stream': ['.dumbox', '.drumbox'] } }],
+        types: [{ description: kind.description, accept: { [kind.mime]: kind.extensions } }],
       })
       const writable = await handle.createWritable()
       await writable.write(bytes)
@@ -30,7 +47,7 @@ export async function saveFile(bytes: Uint8Array, name: string): Promise<string 
     }
   }
 
-  const file = new File([new Uint8Array(bytes)], name, { type: 'application/octet-stream' })
+  const file = new File([new Uint8Array(bytes)], name, { type: kind.mime })
   // Phones: the share sheet can save to Files or AirDrop; a plain download is unreliable in a home-screen app.
   if (isTouchDevice() && navigator.canShare?.({ files: [file] })) {
     try {

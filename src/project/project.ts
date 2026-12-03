@@ -2,7 +2,7 @@
 // Platform neutral on purpose, so a native version can read and write the same files.
 // Hit positions are frames of the base's raw recording (not of the trimmed loop), at the recording's own sample rate.
 
-import { BASE_ID, DEFAULT_FX, DEFAULT_VELOCITY, ROOT_NOTE, type FxParams, type Hit } from '../engine/types'
+import { BASE_ID, DEFAULT_FX, DEFAULT_VELOCITY, MAX_REPEATS, ROOT_NOTE, type FxParams, type Hit } from '../engine/types'
 import { decodeWav, encodeWav } from './wav'
 import { readZip, writeZip, type ZipEntry } from './zip'
 
@@ -26,6 +26,8 @@ export interface ProjectTrack {
 export interface ProjectScene {
   id: string
   selectedId: string
+  /** Passes of the base the scene's loop lasts. */
+  repeats: number
   tracks: ProjectTrack[]
 }
 
@@ -39,8 +41,9 @@ const FORMAT = 'drumbox-project'
 /**
  * Raise when the file layout changes in a way older readers cannot handle.
  * 2: a hit is { at, note, vel } instead of just its position.
+ * 3: a scene has `repeats` (passes of the base), and a hit in a later pass has `seg`.
  */
-const VERSION = 2
+const VERSION = 3
 
 export function encodeProject(project: Project): Uint8Array {
   const audio: ZipEntry[] = []
@@ -63,12 +66,13 @@ export function encodeProject(project: Project): Uint8Array {
     scenes: project.scenes.map((sc) => ({
       id: sc.id,
       selectedId: sc.selectedId,
+      repeats: sc.repeats,
       tracks: sc.tracks.map((t) => ({
         id: t.id,
         name: t.name,
         mute: t.mute,
         solo: t.solo,
-        hits: t.hits.map((h) => ({ at: h.at, note: h.note, vel: h.vel })),
+        hits: t.hits.map((h) => ({ at: h.at, note: h.note, vel: h.vel, ...(h.seg ? { seg: h.seg } : {}) })),
         sample: t.sample && {
           file: store(t.sample),
           trimStart: t.sample.trimStart,
@@ -117,10 +121,12 @@ function readHit(v: unknown): Hit {
   const h = obj(v, 'hit')
   const whole = (x: unknown, lo: number, hi: number, fallback: number) =>
     typeof x === 'number' && Number.isFinite(x) ? Math.min(hi, Math.max(lo, Math.round(x))) : fallback
+  const seg = whole(h.seg, 0, MAX_REPEATS - 1, 0)
   return {
     at: number(h.at, 'hit position'),
     note: whole(h.note, 0, 127, ROOT_NOTE),
     vel: whole(h.vel, 1, 127, DEFAULT_VELOCITY),
+    ...(seg > 0 ? { seg } : {}),
   }
 }
 
@@ -129,17 +135,17 @@ export async function decodeProject(bytes: Uint8Array): Promise<Project> {
   try {
     files = await readZip(bytes)
   } catch (e) {
-    throw new Error(`not a DumBox project (${e instanceof Error ? e.message : e})`)
+    throw new Error(`not a DUMBOX project (${e instanceof Error ? e.message : e})`)
   }
-  const jsonBytes = files.get('project.json') ?? fail('not a DumBox project (no project.json)')
+  const jsonBytes = files.get('project.json') ?? fail('not a DUMBOX project (no project.json)')
   let doc: Json
   try {
     doc = obj(JSON.parse(new TextDecoder().decode(jsonBytes)), 'project')
   } catch {
     throw new Error('project.json is damaged')
   }
-  if (doc.format !== FORMAT) fail('not a DumBox project')
-  if (number(doc.version, 'version') > VERSION) fail('made by a newer version of DumBox')
+  if (doc.format !== FORMAT) fail('not a DUMBOX project')
+  if (number(doc.version, 'version') > VERSION) fail('made by a newer version of DUMBOX')
 
   const recordings = new Map<string, { samples: Float32Array; sampleRate: number }>()
   const recording = (file: string) => {
@@ -176,9 +182,14 @@ export async function decodeProject(bytes: Uint8Array): Promise<Project> {
     if (tracks[0]?.id !== BASE_ID) fail('a scene does not start with the base')
     if (new Set(tracks.map((t) => t.id)).size !== tracks.length) fail('a scene has two tracks with the same id')
     const selected = typeof sc.selectedId === 'string' ? sc.selectedId : BASE_ID
+    // Older files have no repeats: one pass. A hit in a pass the scene does not have could never sound, so it is dropped.
+    const repeats =
+      typeof sc.repeats === 'number' && Number.isFinite(sc.repeats) ? Math.min(MAX_REPEATS, Math.max(1, Math.round(sc.repeats))) : 1
+    for (const t of tracks) t.hits = t.hits.filter((h) => (h.seg ?? 0) < repeats)
     return {
       id: text(sc.id, 'scene id'),
       selectedId: tracks.some((t) => t.id === selected) ? selected : BASE_ID,
+      repeats,
       tracks,
     }
   })

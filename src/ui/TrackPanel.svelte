@@ -1,6 +1,9 @@
 <script lang="ts">
+  import { menu } from '../app/menu.svelte'
   import { studio, type Track } from '../app/studio.svelte'
+  import { SOUNDS } from '../engine/dsp/generate'
   import { BASE_ID } from '../engine/types'
+  import { doubleTap } from './doubleTap'
   import Icon from './Icon.svelte'
   import Led from './Led.svelte'
 
@@ -56,12 +59,58 @@
   }
 
   function eraseDown(e: PointerEvent) {
+    // Only the primary button (a right-click opens the menu); Ctrl+click is a right-click on a Mac.
+    if (e.button !== 0 || e.ctrlKey) return
     e.preventDefault()
     ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
     studio.deleteStart(track.id)
   }
   function eraseUp() {
     studio.deleteEnd(track.id)
+  }
+
+  // Menus. Right-click, or on a phone (no right button) a long press on Rec.
+  function eraseMenu(e: MouseEvent) {
+    e.preventDefault()
+    menu.show(e.clientX, e.clientY, [{ label: 'Delete All', action: () => studio.clearHits(track.id) }])
+  }
+  function recMenu(x: number, y: number) {
+    if (studio.recordingId !== null) return
+    menu.show(
+      x,
+      y,
+      SOUNDS.map((s) => ({ label: `Insert ${s.label}`, action: () => studio.insertSound(track.id, s.kind) })),
+    )
+  }
+  function recContext(e: MouseEvent) {
+    e.preventDefault()
+    recMenu(e.clientX, e.clientY)
+  }
+
+  const LONG_PRESS_MS = 500
+  let pressTimer = 0
+  /** After a long press opened the menu, the release must not also count as a tap on Rec. */
+  let swallowTap = false
+  function recDown(e: PointerEvent) {
+    swallowTap = false
+    if (e.pointerType !== 'touch') return
+    const { clientX, clientY } = e
+    window.clearTimeout(pressTimer)
+    pressTimer = window.setTimeout(() => {
+      swallowTap = true
+      // A little away from the finger, so the first item is not under it.
+      recMenu(clientX, clientY + 24)
+    }, LONG_PRESS_MS)
+  }
+  function recUp() {
+    window.clearTimeout(pressTimer)
+  }
+  function recClick() {
+    if (swallowTap) {
+      swallowTap = false
+      return
+    }
+    void studio.toggleRecord(track.id)
   }
 </script>
 
@@ -99,7 +148,17 @@
   </header>
 
   <div class="buttons">
-    <button class="btn rec" class:active={recording} aria-label="Rec" onclick={() => studio.toggleRecord(track.id)}>
+    <button
+      class="btn rec"
+      class:active={recording}
+      aria-label="Rec"
+      onclick={recClick}
+      oncontextmenu={recContext}
+      onpointerdown={recDown}
+      onpointerup={recUp}
+      onpointercancel={recUp}
+      onpointerleave={recUp}
+    >
       <Icon name="rec" />
     </button>
     <button class="btn" aria-label="Edit" disabled={!hasSample} onclick={() => studio.openEditor(track.id)}>
@@ -122,6 +181,8 @@
         aria-label="Delete"
         disabled={!hasSample}
         onpointerdown={eraseDown}
+        oncontextmenu={eraseMenu}
+        use:doubleTap={() => studio.clearHits(track.id)}
         onpointerup={eraseUp}
         onpointercancel={eraseUp}
         onlostpointercapture={eraseUp}
@@ -130,13 +191,22 @@
       </button>
     {/if}
 
-    <button class="btn" class:active={track.mute} aria-label="Mute" onclick={() => studio.toggleMute(track.id)}>
+    <button class="btn latch" class:active={track.mute} aria-label="Mute" onclick={() => studio.toggleMute(track.id)}>
       <Icon name="mute" />
     </button>
-    <button class="btn" class:active={track.solo} aria-label="Solo" onclick={() => studio.toggleSolo(track.id)}>
+    <button class="btn latch" class:active={track.solo} aria-label="Solo" onclick={() => studio.toggleSolo(track.id)}>
       <Icon name="solo" />
     </button>
   </div>
+
+  {#if isBase && hasSample}
+    <!-- Where the loop is now: a marker only. Display only. Delayed to match what is heard, like the LED. -->
+    <div class="seek" role="progressbar" aria-label="Loop position" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round((studio.loopPosition ?? 0) * 100)}>
+      {#if studio.loopPosition !== null}
+        <div class="marker" style:left="{studio.loopPosition * 100}%"></div>
+      {/if}
+    </div>
+  {/if}
 </section>
 
 <style>
@@ -210,6 +280,26 @@
   }
   .hit {
     flex: 2;
+  }
+  .seek {
+    position: relative;
+    height: var(--seek-height);
+    border-radius: calc(var(--seek-height) / 2);
+    background: var(--btn);
+    overflow: hidden;
+  }
+  .marker {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    margin-left: -1px;
+    background: var(--playhead);
+  }
+  /* Mute and Solo stay on until pressed again, so while on they are bright: a light button with a dark icon. */
+  .latch.active {
+    background: var(--latch-on);
+    color: var(--latch-on-icon);
   }
   .rec.active {
     color: var(--rec);

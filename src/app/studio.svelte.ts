@@ -1,17 +1,24 @@
 // App state and actions. Components read state from here and call its methods; only this file talks to the engine.
 
 import { AudioEngine } from '../engine/AudioEngine'
-import { pitchRatio, renderSample } from '../engine/dsp/effects'
+import { pitchRatio, renderedLength, renderSample } from '../engine/dsp/effects'
+import { bakeEnvelope, envelopeOf } from '../engine/dsp/envelope'
+import { generateSound, SOUNDS, type SoundKind } from '../engine/dsp/generate'
+import { encodeMidi } from '../midi/export'
 import { midiAllowed, midiSupported, startMidi } from '../midi/midi'
-import { pickFile, saveFile } from '../project/files'
+import { MIDI_FILE, ZIP_FILE, pickFile, saveFile } from '../project/files'
 import { decodeProject, encodeProject, type Project } from '../project/project'
+import { encodeWavPcm24 } from '../project/wav'
+import { writeZip } from '../project/zip'
 import {
   BASE_ID,
   DEFAULT_FX,
   INITIAL_SCENE,
   type EngineEvent,
   type FxKnob,
+  type FxParams,
   type Hit,
+  MAX_REPEATS,
   type SampleData,
   type SceneId,
   type TrackId,
@@ -35,12 +42,23 @@ export interface Track {
 /** One screen of tracks. The first track is always the base. */
 export interface Scene {
   id: SceneId
+  /**
+   * How many passes of the base the scene's loop lasts. Each pass has its own hits (`Hit.seg`), so they
+   * can differ; the base audio simply repeats.
+   */
+  repeats: number
   tracks: Track[]
   /** The track last operated on in this scene; keyboard controls act on it. */
   selectedId: TrackId
 }
 
 const MAX_NAME_LENGTH = 16
+
+/** The settings of the envelope: they are played by the engine rather than rendered into the sample. */
+const ENVELOPE_KEYS: FxKnob[] = ['attack', 'decay', 'sustain', 'release']
+
+/** Velocity of the on-screen keyboard's notes. */
+const SOFT_KEY_VELOCITY = 100
 
 
 /** Longest audio file accepted, so a whole song is not loaded as a loop or a sample by accident. */
@@ -65,6 +83,8 @@ class Studio {
   deleting = $state<Record<TrackId, boolean>>({})
   /** Playback position of the sound in the editor, 0..1 through its trimmed range. */
   position = $state<number | null>(null)
+  /** Where the loop is now, 0..1 through the base loop, or null when stopped. Shown under the base. */
+  loopPosition = $state<number | null>(null)
   /** Increments each time a track sounds; the LED watches it. */
   flashes = $state<Record<TrackId, number>>({})
   latencyOffsetMs = $state(0)
@@ -82,6 +102,11 @@ class Studio {
   private nextNumber = 1
   /** Which track each held MIDI key went to, so releasing it can find the track again. */
   private midiHeld = new Map<number, TrackId>()
+  /** The on-screen piano keyboard. Its lowest C is the C of `keyboardOctave` (4 = middle C = the sample's own pitch). */
+  keyboardOpen = $state(false)
+  keyboardOctave = $state(4)
+  /** Notes held on the on-screen keyboard (by mouse, finger or computer key), for showing them pressed. */
+  keysDown = $state<Record<number, boolean>>({})
   private nextScene = 2
   /** The base editor started the loop, so closing it stops the loop again. */
   private stopAfterEditor = false
@@ -138,6 +163,10 @@ class Studio {
       setTimeout(() => {
         if (this.editingId === ev.id) this.position = ev.progress
       }, delay)
+    } else if (ev.type === 'loop') {
+      setTimeout(() => {
+        this.loopPosition = ev.progress
+      }, delay)
     } else if (ev.type === 'loopEnd') {
       const sc = this.sceneById(ev.scene)
       const s = sc?.tracks[0].sample
@@ -150,17 +179,28 @@ class Studio {
       const sc = this.sceneById(ev.scene)
       const t = sc?.tracks.find((x) => x.id === ev.id)
       if (!sc || !t) return
-      // The engine only knows the hits inside the loop, in loop frames.
+      // The engine only knows the hits inside the loop, in loop frames (every pass counted).
       const { start, end } = this.baseRange(sc)
+      const length = this.loopFrames(sc)
       const outside: Hit[] = []
       // Reuse the stored hit for hits the engine already had, so conversions never accumulate error.
       const keyOf = (at: number, h: Hit) => `${at}/${h.note}/${h.vel}`
       const known = new Map<string, Hit>()
       for (const h of t.hits) {
         if (h.at < start || h.at >= end) outside.push(h)
-        else known.set(keyOf(this.toLoop(sc, h.at), h), h)
+        else known.set(keyOf(this.loopFrameOf(sc, h), h), h)
       }
-      t.hits = [...outside, ...ev.hits.map((l) => known.get(keyOf(l.at, l)) ?? { ...l, at: this.toRaw(sc, l.at) })]
+      t.hits = [
+        ...outside,
+        ...ev.hits.map((l) => {
+          const known1 = known.get(keyOf(l.at, l))
+          if (known1) return known1
+          const seg = Math.min(sc.repeats - 1, Math.floor(l.at / length))
+          const hit: Hit = { at: this.toRaw(sc, l.at - seg * length), note: l.note, vel: l.vel }
+          if (seg > 0) hit.seg = seg
+          return hit
+        }),
+      ]
     }
   }
 
@@ -188,10 +228,57 @@ class Studio {
     return reverse ? end - 1 - frame * ratio : start + frame * ratio
   }
 
+  /** Frames in one pass of the loop: the length of the rendered base. */
+  private loopFrames(sc: Scene): number {
+    const { start, end, ratio } = this.baseRange(sc)
+    return Math.max(1, Math.round((end - start) / ratio))
+  }
+
+  /** Where a hit sits in the engine's loop, counting every pass of an extended scene. */
+  private loopFrameOf(sc: Scene, h: Hit): number {
+    const length = this.loopFrames(sc)
+    return Math.min(length - 1, this.toLoop(sc, h.at)) + (h.seg ?? 0) * length
+  }
+
   /** Convert a track's hits to loop frames for the engine, dropping those outside the trim. */
   private loopHits(sc: Scene, t: Track): Hit[] {
     const { start, end } = this.baseRange(sc)
-    return t.hits.filter((h) => h.at >= start && h.at < end).map((h) => ({ ...h, at: this.toLoop(sc, h.at) }))
+    return t.hits
+      .filter((h) => h.at >= start && h.at < end && (h.seg ?? 0) < sc.repeats)
+      .map((h) => ({ at: this.loopFrameOf(sc, h), note: h.note, vel: h.vel }))
+  }
+
+  // --- Extending the scene ----------------------------------------------
+
+  /** Another pass: a copy of the last pass, pasted at the end of the loop (passes 1 and 2 become 1, 2, 2). */
+  extendScene() {
+    const engine = this.engine
+    const sc = this.scene
+    if (!engine || !this.hasBase || this.recordingId || sc.repeats >= MAX_REPEATS) return
+    for (const t of sc.tracks) {
+      if (t.id === BASE_ID) continue
+      t.hits.push(...t.hits.filter((h) => (h.seg ?? 0) === sc.repeats - 1).map((h) => ({ ...h, seg: sc.repeats })))
+    }
+    sc.repeats++
+    this.pushRepeats(sc)
+  }
+
+  /** Remove the last pass, with whatever is in it. */
+  shrinkScene() {
+    const engine = this.engine
+    const sc = this.scene
+    if (!engine || this.recordingId || sc.repeats <= 1) return
+    sc.repeats--
+    for (const t of sc.tracks) t.hits = t.hits.filter((h) => (h.seg ?? 0) < sc.repeats)
+    this.pushRepeats(sc)
+  }
+
+  /** Tell the engine the scene's length, then place every track's hits again over it. */
+  private pushRepeats(sc: Scene) {
+    const engine = this.engine
+    if (!engine) return
+    engine.setRepeats(sc.id, sc.repeats)
+    for (const t of sc.tracks) if (t.id !== BASE_ID) engine.setHits(sc.id, t.id, this.loopHits(sc, t))
   }
 
   private find(id: TrackId): Track | undefined {
@@ -227,6 +314,8 @@ class Studio {
     for (const trackId of Object.keys(this.deleting)) this.deleteEnd(trackId)
     this.sceneId = id
     this.engine?.selectScene(id)
+    // A scene with no base has no loop: nothing to play until one is recorded.
+    if (this.playing && !this.hasBase) this.stopTransport()
   }
 
   /** Copy the current scene to a new last scene and switch to it. The copy sounds the same, so the switch is seamless. */
@@ -236,12 +325,21 @@ class Studio {
     const from = this.scene
     const copy: Scene = {
       id: `s${this.nextScene++}`,
+      repeats: from.repeats,
       selectedId: from.selectedId,
       tracks: from.tracks.map(cloneTrack),
     }
     engine.dupScene(from.id, copy.id)
     this.scenes.push(copy)
     this.selectScene(copy.id)
+  }
+
+  /** Add an empty scene (just the base slot) after the last one and switch to it. */
+  addScene() {
+    if (!this.engine || this.recordingId || this.editingId) return
+    const scene = newScene(`s${this.nextScene++}`)
+    this.scenes.push(scene)
+    this.selectScene(scene.id)
   }
 
   /** Move the selection along the stack: +1 is the track above, -1 the one below. */
@@ -358,10 +456,43 @@ class Studio {
     this.pressed[id] = true
   }
 
+  /** Lowest note of the on-screen keyboard (a C). */
+  get keyboardBase(): number {
+    return 12 * (this.keyboardOctave + 1)
+  }
+
+  toggleKeyboard() {
+    this.keyboardOpen = !this.keyboardOpen
+    if (!this.keyboardOpen) for (const note of Object.keys(this.keysDown)) this.softKeyOff(Number(note))
+  }
+
+  /** The keyboard spans two octaves and a C; the top key must stay a valid MIDI note. */
+  canShiftOctave(delta: 1 | -1): boolean {
+    const octave = this.keyboardOctave + delta
+    return octave >= 0 && 12 * (octave + 1) + 24 <= 127
+  }
+
+  shiftOctave(delta: 1 | -1) {
+    if (this.canShiftOctave(delta)) this.keyboardOctave += delta
+  }
+
+  /** A key of the on-screen keyboard (or its computer key) is pressed: it plays like a MIDI key at a fixed velocity. */
+  softKeyOn(note: number) {
+    this.keysDown[note] = true
+    this.midiNoteOn(note, SOFT_KEY_VELOCITY)
+  }
+  softKeyOff(note: number) {
+    if (!this.keysDown[note]) return
+    delete this.keysDown[note]
+    this.midiNoteOff(note)
+  }
+
   /** Samples play to their end, so releasing a key only clears the pressed look of the button. */
   private midiNoteOff(note: number) {
     const id = this.midiHeld.get(note)
     this.midiHeld.delete(note)
+    // The sound fades out over the track's release time (if it has one; otherwise it plays on).
+    if (id) this.engine?.noteOff(id, note)
     if (id && ![...this.midiHeld.values()].includes(id)) this.pressed[id] = false
   }
 
@@ -418,6 +549,25 @@ class Studio {
     }
   }
 
+  /** Erase every hit of a track, in every pass of the scene (what the Delete button does, for everything at once). */
+  clearHits(id: TrackId) {
+    const sc = this.scene
+    const t = this.find(id)
+    if (!t || id === BASE_ID || t.hits.length === 0) return
+    t.hits = []
+    this.engine?.setHits(sc.id, id, [])
+    this.showNotice(`Deleted all of ${t.name}`)
+  }
+
+  /** Put a generated sound (a tone or noise) in a track instead of a recording. */
+  insertSound(id: TrackId, kind: SoundKind) {
+    const engine = this.engine
+    const t = this.find(id)
+    if (!engine || !t || this.recordingId) return
+    this.assignSample(this.scene, t, generateSound(kind, engine.sampleRate))
+    this.showNotice(`Inserted ${SOUNDS.find((s) => s.kind === kind)?.label ?? kind} in ${t.name}`)
+  }
+
   /** Make a recording or a file the sound of a track. */
   private assignSample(sc: Scene, t: Track, raw: Float32Array) {
     t.sample = {
@@ -441,6 +591,7 @@ class Studio {
       scenes: this.scenes.map((sc) => ({
         id: sc.id,
         selectedId: sc.selectedId,
+        repeats: sc.repeats,
         tracks: sc.tracks.map((t) => ({
           id: t.id,
           name: t.name,
@@ -459,16 +610,85 @@ class Studio {
     }
   }
 
-  async saveProject() {
-    if (this.isEmpty) return
+  /** "2026-12-02 21-05", for file names. */
+  private stamp(): string {
     const now = new Date()
     const pad = (n: number) => String(n).padStart(2, '0')
-    const name = `DumBox ${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}-${pad(now.getMinutes())}.dumbox`
+    return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}-${pad(now.getMinutes())}`
+  }
+
+  async saveProject() {
+    if (this.isEmpty) return
+    const name = `DUMBOX ${this.stamp()}.dumbox`
     try {
       const saved = await saveFile(encodeProject(this.exportProject()), name)
       if (saved) this.showNotice(`Saved ${saved}`)
     } catch (e) {
       this.error = `Could not save: ${e instanceof Error ? e.message : e}`
+    }
+  }
+
+  /**
+   * What the exports of a scene contain: the base, and every track with a sound that has notes in the loop.
+   * Names are numbered in stack order, and are used for both the WAV files and the MIDI tracks so they pair up.
+   */
+  private exportedTracks(sc: Scene): { name: string; sample: SampleData; notes: Hit[]; isBase: boolean }[] {
+    const used: { name: string; sample: SampleData; notes: Hit[]; isBase: boolean }[] = []
+    for (const t of sc.tracks) {
+      const isBase = t.id === BASE_ID
+      const notes = isBase ? [] : this.loopHits(sc, t)
+      if (!t.sample || (!isBase && notes.length === 0)) continue
+      // Characters that file systems do not accept.
+      const clean = t.name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim() || 'Track'
+      used.push({ name: `${String(used.length + 1).padStart(2, '0')} ${clean}`, sample: t.sample, notes, isBase })
+    }
+    return used
+  }
+
+  /**
+   * The current scene as a MIDI file: one bar per pass of the loop, one MIDI track per track, tempo from the base loop.
+   * Hits are written where they sit in the loop (so Mute and Solo do not matter), with their note and velocity.
+   */
+  async exportMidi() {
+    const sc = this.scene
+    const base = sc.tracks[0].sample
+    if (!base) return
+    const loopFrames = this.loopFrames(sc)
+    const tracks = this.exportedTracks(sc).map((t) => ({ name: t.name, isBase: t.isBase, notes: t.notes }))
+    const name = `DUMBOX ${this.stamp()}.mid`
+    try {
+      const bytes = encodeMidi({ title: 'DUMBOX', loopFrames, bars: sc.repeats, sampleRate: base.sampleRate, tracks })
+      const saved = await saveFile(bytes, name, MIDI_FILE)
+      if (saved) this.showNotice(`Exported ${saved}`)
+    } catch (e) {
+      this.error = `Could not export: ${e instanceof Error ? e.message : e}`
+    }
+  }
+
+  /** A sound as heard at its own pitch: everything applied, including the attack and decay (the release needs a note-off). */
+  private renderForExport(sample: SampleData, isBase: boolean): Float32Array {
+    const buffer = renderSample(sample)
+    if (!isBase) bakeEnvelope(buffer, sample.fx)
+    return buffer
+  }
+
+  /**
+   * Every sound of the current scene as a WAV file with all its edits applied (trim, reverse, pitch and effects),
+   * in one ZIP. Meant to be loaded into a sampler and played by the MIDI export: note 60 is the file as it is.
+   */
+  async exportSamples() {
+    const sc = this.scene
+    if (!sc.tracks[0].sample) return
+    const name = `DUMBOX ${this.stamp()} WAV.zip`
+    try {
+      const entries = this.exportedTracks(sc).map((t) => ({
+        name: `${t.name}.wav`,
+        data: encodeWavPcm24(this.renderForExport(t.sample, t.isBase), t.sample.sampleRate),
+      }))
+      const saved = await saveFile(writeZip(entries), name, ZIP_FILE)
+      if (saved) this.showNotice(`Exported ${saved}`)
+    } catch (e) {
+      this.error = `Could not export: ${e instanceof Error ? e.message : e}`
     }
   }
 
@@ -541,6 +761,7 @@ class Studio {
     this.scenes = project.scenes.map((sc) => ({
       id: sc.id,
       selectedId: sc.selectedId,
+      repeats: sc.repeats,
       tracks: sc.tracks.map((t) => ({
         ...t,
         sample: t.sample && { ...t.sample, fx: { ...t.sample.fx } },
@@ -558,6 +779,7 @@ class Studio {
     this.nextScene = Math.max(2, highest('s', this.scenes.map((sc) => sc.id)) + 1)
 
     for (const sc of this.scenes) {
+      engine.setRepeats(sc.id, sc.repeats)
       // The base first: it also places the other tracks' hits.
       for (const t of sc.tracks) if (t.sample) this.pushSample(sc, t)
       this.pushAudible(sc)
@@ -673,7 +895,23 @@ class Studio {
     const t = this.find(id)
     if (!t?.sample) return
     t.sample.fx[key] = value
-    this.schedulePush(this.scene, id)
+    // The envelope is played by the engine, so changing it needs no new render.
+    if (ENVELOPE_KEYS.includes(key)) this.pushEnvelope(this.scene, t)
+    else this.schedulePush(this.scene, id)
+  }
+
+  /** Change several envelope settings at once (a drag on the waveform moves two at a time). */
+  setEnvelope(id: TrackId, patch: Partial<Pick<FxParams, 'attack' | 'decay' | 'sustain' | 'release'>>) {
+    const t = this.find(id)
+    if (!t?.sample || id === BASE_ID) return
+    Object.assign(t.sample.fx, patch)
+    this.pushEnvelope(this.scene, t)
+  }
+
+  /** Send a track's envelope to the engine, in frames of its rendered sample. */
+  private pushEnvelope(sc: Scene, t: Track) {
+    if (!t.sample || t.id === BASE_ID) return
+    this.engine?.setEnvelope(sc.id, t.id, envelopeOf(t.sample.fx, renderedLength(t.sample)))
   }
 
   /**
@@ -729,6 +967,8 @@ class Studio {
       }
     } else {
       engine.setSample(sc.id, t.id, buffer)
+      // The length the envelope is measured against may have changed with the trim or pitch.
+      this.pushEnvelope(sc, t)
     }
   }
 }
@@ -762,7 +1002,7 @@ function trackNameFor(fileName: string, fallback: string): string {
 }
 
 function newScene(id: SceneId): Scene {
-  return { id, tracks: [newTrack(BASE_ID, 'BASE')], selectedId: BASE_ID }
+  return { id, repeats: 1, tracks: [newTrack(BASE_ID, 'BASE')], selectedId: BASE_ID }
 }
 
 /** A copy that shares the recording (never modified) but not the edits or hits. */

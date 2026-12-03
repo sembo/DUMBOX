@@ -16,6 +16,13 @@ export function renderSample(s: SampleData): Float32Array {
   return out
 }
 
+/** How many frames `renderSample` makes: the trimmed part, at the pitch's speed. */
+export function renderedLength(s: SampleData): number {
+  const start = clampInt(s.trimStart, 0, s.raw.length)
+  const end = clampInt(s.trimEnd, start, s.raw.length)
+  return Math.max(1, Math.round((end - start) / pitchRatio(s.fx)))
+}
+
 /** Pitch in whole semitones, -24..+24. */
 export function pitchSemitones(fx: FxParams): number {
   return Math.round((fx.pitch - 0.5) * 48)

@@ -15,12 +15,21 @@ export const DEFAULT_VELOCITY = 127
 
 /** One placed note. `at` is a frame: of the loop in the engine, of the base's raw recording in the app. */
 export interface Hit {
+  /**
+   * In the engine: frame of the whole loop (every pass of an extended scene). In the app: frame of the base's
+   * raw recording within the pass named by `seg`.
+   */
   at: number
   /** MIDI note number, 0..127. */
   note: number
   /** MIDI velocity, 1..127. */
   vel: number
+  /** App only: the pass of an extended scene the hit belongs to, 0 (or absent) = the first. */
+  seg?: number
 }
+
+/** A scene can be extended to this many passes of the base loop. */
+export const MAX_REPEATS = 16
 
 export const BASE_ID: TrackId = 'base'
 
@@ -44,12 +53,22 @@ export interface FxParams {
   reso: number
   /** Output level. 0.5 = unity, 1 = +6 dB. */
   level: number
+  // The envelope (see dsp/envelope.ts). These are fractions of the sample's length, and they are played by the
+  // engine for each note, not rendered into the sample.
+  /** Where the rise from silence ends. 0 = no attack. */
+  attack: number
+  /** Where the fall to `sustain` ends. 1 = the end of the sample. */
+  decay: number
+  /** The level the decay falls to. 1 = no decay. */
+  sustain: number
+  /** Fade-out length after a note-off. 0 = off: the sample plays on to its end. */
+  release: number
 }
 
 /** The effects that are continuous knobs. */
 export type FxKnob = Exclude<keyof FxParams, 'reverse'>
 
-export const DEFAULT_FX: FxParams = { reverse: false, pitch: 0.5, rate: 0, crush: 0, drive: 0, fold: 0, filter: 0.5, reso: 0, level: 0.5 }
+export const DEFAULT_FX: FxParams = { reverse: false, pitch: 0.5, rate: 0, crush: 0, drive: 0, fold: 0, filter: 0.5, reso: 0, level: 0.5, attack: 0, decay: 1, sustain: 1, release: 0 }
 
 /** A recorded sample plus its non-destructive edits. The raw recording is never modified. */
 export interface SampleData {
@@ -65,6 +84,8 @@ export type EngineCommand =
   | { type: 'setBase'; scene: SceneId; buffer: Float32Array | null }
   | { type: 'setSample'; scene: SceneId; id: TrackId; buffer: Float32Array | null }
   | { type: 'setHits'; scene: SceneId; id: TrackId; hits: Hit[] }
+  /** The envelope of a track's notes (attack, decay, sustain, release), in frames. */
+  | { type: 'setEnvelope'; scene: SceneId; id: TrackId; attack: number; decay: number; sustain: number; release: number }
   | { type: 'removeTrack'; scene: SceneId; id: TrackId }
   /** Forget every scene and stop; used before a project is loaded. */
   | { type: 'reset' }
@@ -72,6 +93,8 @@ export type EngineCommand =
   | { type: 'dupScene'; from: SceneId; to: SceneId }
   /** Play another scene from the current playhead position. Performance commands act on the played scene. */
   | { type: 'selectScene'; scene: SceneId }
+  /** The scene's loop is this many passes of the base: the base is tiled, hits cover the whole length. */
+  | { type: 'setRepeats'; scene: SceneId; repeats: number }
   | { type: 'play' }
   | { type: 'stop' }
   /**
@@ -79,6 +102,8 @@ export type EngineCommand =
    * `live` is a note the player is playing right now: it is heard even if the track is muted (or another is soloed).
    */
   | { type: 'noteOn'; id: TrackId; note: number; velocity: number; live?: boolean }
+  /** A live note was released (a key lifted): its sound fades out over the track's release time, if it has one. */
+  | { type: 'noteOff'; id: TrackId; note: number }
   /** While off, notes only make sound; while on, they are also placed on the loop. */
   | { type: 'setInput'; enabled: boolean }
   | { type: 'deleteStart'; id: TrackId }
@@ -108,5 +133,7 @@ export type EngineEvent =
   | { type: 'hits'; scene: SceneId; id: TrackId; hits: Hit[] }
   /** Playback position of the watched track, 0..1 through its rendered sample. null = not sounding. */
   | { type: 'position'; id: TrackId; progress: number | null }
+  /** Where the loop is, 0..1 through the base loop, about 60 times a second while it plays. null = stopped or no base. */
+  | { type: 'loop'; progress: number | null }
   /** A tap shortened the base loop to this many frames of the rendered loop. */
   | { type: 'loopEnd'; scene: SceneId; frames: number }

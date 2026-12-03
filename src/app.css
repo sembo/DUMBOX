@@ -8,15 +8,20 @@
   --text-dim: #8a8a8a;
   --btn: #2c2c2c;
   --btn-active: #3a3a3a;
+  --outline: #5a5a5a;
   --accent: #e8e8e8;
   --led: #ffb020;
   --led-off: #333;
   --rec: #ff3b30;
+  /* Mute / Solo while on. */
+  --latch-on: #f2f2f2;
+  --latch-on-icon: #111;
   --wave: #e8e8e8;
   --wave-dim: #444;
   --wave-bg: #111;
   --handle: #ffb020;
   --playhead: #3ee6ff;
+  --envelope: #6ee7a8;
   --selected: #e8e8e8;
   --backdrop: rgb(0 0 0 / 0.6);
 
@@ -25,6 +30,15 @@
   --btn-height: 52px;
   --panel-height: calc(var(--btn-height) + 38px);
   --led-size: 10px;
+  --seek-height: 6px;
+  /* The column of controls to the right of the base track. */
+  --side-width: 44px;
+  /* The on-screen piano keyboard: its height, and its colors. */
+  --keyboard-height: 190px;
+  --key-white: #d8d8d8;
+  --key-white-text: #555;
+  --key-black: #262626;
+  --key-black-text: #999;
   --wave-height: 140px;
   --max-width: 560px;
 
