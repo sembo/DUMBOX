@@ -1,7 +1,6 @@
 <script lang="ts">
   import { keyDown, keyUp, releaseAll } from './app/keyboard'
   import { studio } from './app/studio.svelte'
-  import { BASE_ID, MAX_REPEATS } from './engine/types'
   import { doubleTap } from './ui/doubleTap'
   import ContextMenu from './ui/ContextMenu.svelte'
   import Editor from './ui/Editor.svelte'
@@ -48,11 +47,15 @@
   <div class="drop">DROP AUDIO</div>
 {/if}
 
-{#if !studio.engine}
-  <button class="start" onclick={() => studio.start()} disabled={studio.starting}>
+{#if !studio.entered}
+  <div class="start">
     <span class="logo">DUMBOX</span>
-    <span class="hint">{studio.starting ? 'STARTING…' : 'TAP TO START'}</span>
-  </button>
+    <div class="choices">
+      <button class="choice" disabled={studio.starting} onclick={() => studio.newProject()}>NEW PROJECT</button>
+      <button class="choice" disabled={studio.starting} onclick={() => studio.openProjectAtStart()}>OPEN PROJECT</button>
+    </div>
+    <span class="hint">{studio.starting ? 'STARTING…' : ''}</span>
+  </div>
 {:else}
   <main>
     <div class="topbar">
@@ -178,32 +181,7 @@
     <!-- Tracks stack upward: the base sits at the bottom, new tracks pile on top. -->
     <div class="stack">
       {#each studio.tracks as track (track.id)}
-        {#if track.id === BASE_ID}
-          <!-- The scene's length: each + pastes another copy of the scene after it, - removes the last copy. -->
-          <div class="baserow">
-            <TrackPanel {track} />
-            <div class="extend" role="group" aria-label="Scene length">
-              <button
-                class="btn"
-                aria-label="Remove last copy"
-                disabled={studio.scene.repeats <= 1 || studio.recordingId !== null}
-                onclick={() => studio.shrinkScene()}
-              >
-                <Icon name="minus" size={18} />
-              </button>
-              <button
-                class="btn"
-                aria-label="Copy scene and append"
-                disabled={!studio.hasBase || studio.recordingId !== null || studio.scene.repeats >= MAX_REPEATS}
-                onclick={() => studio.extendScene()}
-              >
-                <Icon name="add" size={18} />
-              </button>
-            </div>
-          </div>
-        {:else}
-          <TrackPanel {track} />
-        {/if}
+        <TrackPanel {track} />
       {/each}
       <!-- The space the next track will take. Appears once there is a base to build on. -->
       {#if studio.hasBase}
@@ -245,23 +223,49 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 16px;
+    gap: 20px;
     background: var(--bg);
-    border: none;
     color: var(--text);
   }
+  /* Plain text, with plenty of room between the two and around each, so a finger cannot hit the wrong one. */
+  .choices {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+  }
+  .choice {
+    min-width: 240px;
+    min-height: 52px;
+    padding: 16px 40px;
+    font-size: 13px;
+    letter-spacing: 0.24em;
+    color: var(--text);
+    background: none;
+    border: none;
+    border-radius: var(--radius);
+  }
+  .choice:active {
+    background: var(--btn);
+  }
+  .choice:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
   .logo {
-    font-size: 20px;
-    letter-spacing: 0.4em;
+    font-size: 44px;
+    letter-spacing: 0.3em;
+    /* The letter-spacing also trails the last letter; pull it back so the word stays centered. */
+    margin-right: -0.3em;
   }
   .hint {
+    min-height: 1em;
     font-size: 11px;
     letter-spacing: 0.2em;
     color: var(--text-dim);
   }
   main {
-    /* Room for the column beside the base track, so the tracks keep their width. */
-    max-width: calc(var(--max-width) + var(--side-width) + var(--gap));
+    max-width: var(--max-width);
     margin: 0 auto;
     min-height: 100dvh;
     display: flex;
@@ -404,28 +408,6 @@
     justify-content: flex-start;
     gap: var(--gap);
     overflow-y: auto;
-    /* The column beside the base track lives in this space. */
-    padding-right: calc(var(--side-width) + var(--gap));
-  }
-  .baserow {
-    position: relative;
-    flex-shrink: 0;
-  }
-  .extend {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: calc(100% + var(--gap));
-    width: var(--side-width);
-    display: flex;
-    flex-direction: column;
-    gap: var(--gap);
-  }
-  .extend .btn {
-    flex: 1;
-    height: auto;
-    min-height: 0;
-    padding: 0;
   }
   .next {
     flex-shrink: 0;

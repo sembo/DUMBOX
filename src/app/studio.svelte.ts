@@ -70,6 +70,8 @@ const MIN_RECORDING_SEC = 0.03
 class Studio {
   engine = $state.raw<AudioEngine | null>(null)
   starting = $state(false)
+  /** Past the first screen: a project has been started or opened. (The audio can be running before that.) */
+  entered = $state(false)
   scenes = $state<Scene[]>([newScene(INITIAL_SCENE)])
   /** The scene being played and edited. */
   sceneId = $state<SceneId>(INITIAL_SCENE)
@@ -134,6 +136,25 @@ class Studio {
   }
   get editing(): Track | null {
     return this.tracks.find((t) => t.id === this.editingId) ?? null
+  }
+
+  /** The first screen's NEW PROJECT: start the audio and begin with an empty project. Call from a tap. */
+  async newProject() {
+    await this.start()
+    if (this.engine) this.entered = true
+  }
+
+  /**
+   * The first screen's OPEN PROJECT: ask for a file and start the audio. Call from a tap: both the file dialog and
+   * the audio need the tap, so both are started before anything is awaited. If the dialog is cancelled or the file
+   * cannot be opened, the first screen stays.
+   */
+  async openProjectAtStart() {
+    const picking = pickFile()
+    const starting = this.start()
+    const file = await picking
+    await starting
+    if (file && this.engine && (await this.openProject(file))) this.entered = true
   }
 
   async start() {
@@ -698,26 +719,28 @@ class Studio {
     if (file) await this.openProject(file)
   }
 
-  async openProject(file: File) {
+  /** Open a project file. Returns whether it was opened (false if it could not be read, or the player declined). */
+  async openProject(file: File): Promise<boolean> {
     const engine = this.engine
     if (!engine) {
-      this.error = 'Tap to start first, then open the project'
-      return
+      this.error = 'Start the app first, then open the project'
+      return false
     }
     if (this.recordingId) {
       this.error = 'Finish recording first'
-      return
+      return false
     }
     let project: Project
     try {
       project = await this.atEngineRate(await decodeProject(new Uint8Array(await file.arrayBuffer())), engine)
     } catch (e) {
       this.error = `Could not open ${file.name}: ${e instanceof Error ? e.message : e}`
-      return
+      return false
     }
-    if (!this.isEmpty && !confirm(`Replace the current project with ${file.name}?`)) return
+    if (!this.isEmpty && !confirm(`Replace the current project with ${file.name}?`)) return false
     this.applyProject(project)
     this.showNotice(`Opened ${file.name}`)
+    return true
   }
 
   /** A project saved at another sample rate: convert its recordings, and the frame positions that go with them. */
@@ -798,7 +821,7 @@ class Studio {
   async importFiles(files: File[]) {
     const engine = this.engine
     if (!engine) {
-      this.error = 'Tap to start first, then drop the file'
+      this.error = 'Start a project first, then drop the file'
       return
     }
     if (this.recordingId) {

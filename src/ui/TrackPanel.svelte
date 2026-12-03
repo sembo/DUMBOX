@@ -2,7 +2,7 @@
   import { menu } from '../app/menu.svelte'
   import { studio, type Track } from '../app/studio.svelte'
   import { SOUNDS } from '../engine/dsp/generate'
-  import { BASE_ID } from '../engine/types'
+  import { BASE_ID, MAX_REPEATS } from '../engine/types'
   import { doubleTap } from './doubleTap'
   import Icon from './Icon.svelte'
   import Led from './Led.svelte'
@@ -49,7 +49,7 @@
 
   // Touching anything in the panel selects the track, except the button that removes it.
   function panelDown(e: PointerEvent) {
-    if (!(e.target as Element).closest('.remove')) studio.select(track.id)
+    if (!(e.target as Element).closest('.remove, .length')) studio.select(track.id)
   }
 
   // Pointer-down (not click) so the hit lands the moment the finger touches.
@@ -144,6 +144,26 @@
       <button class="remove" aria-label="Remove {track.name}" onclick={() => studio.removeTrack(track.id)}>
         <Icon name="close" size={14} />
       </button>
+    {:else}
+      <!-- The scene's length: + pastes a copy of the last pass after the end of the loop, - removes the last copy. -->
+      <div class="length" role="group" aria-label="Scene length">
+        <button
+          class="btn"
+          aria-label="Remove last copy"
+          disabled={studio.scene.repeats <= 1 || studio.recordingId !== null}
+          onclick={() => studio.shrinkScene()}
+        >
+          <Icon name="minus" size={16} />
+        </button>
+        <button
+          class="btn"
+          aria-label="Copy scene and append"
+          disabled={!studio.hasBase || studio.recordingId !== null || studio.scene.repeats >= MAX_REPEATS}
+          onclick={() => studio.extendScene()}
+        >
+          <Icon name="add" size={16} />
+        </button>
+      </div>
     {/if}
   </header>
 
@@ -268,6 +288,18 @@
   }
   .remove:active {
     background: var(--btn-active);
+    color: var(--text);
+  }
+  .length {
+    /* Slightly taller than the header, without making the panel grow much, and a little in from the panel's edge. */
+    margin: -4px -2px -4px auto;
+    display: flex;
+    gap: 6px;
+  }
+  .length .btn {
+    width: 40px;
+    height: 24px;
+    border-radius: 8px;
     color: var(--text);
   }
   .buttons {

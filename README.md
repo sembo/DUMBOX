@@ -7,6 +7,10 @@ on a track while the loop runs and the hit lands where you pressed. Hold Delete 
 the hits you hear. Hits are only placed while INPUT is on (the red record-dot button; it turns red while on); turn it off to practise.
 No piano roll — each track only has an LED that lights when it sounds.
 
+The first screen has two choices. **NEW PROJECT** starts with an empty project. **OPEN PROJECT** asks
+for a `.dumbox` file and starts with it (if the dialog is cancelled or the file cannot be read, the
+first screen stays). Either way it is the tap that starts the audio.
+
 ## Scenes
 
 A scene is one screen of tracks. The scene buttons under the top bar switch scenes at once: the new
@@ -18,7 +22,7 @@ does not change the other. Scenes cannot be switched while recording or editing.
 
 ### Longer scenes
 
-The − and + buttons to the right of the BASE track change how long the scene lasts. + pastes a copy
+The − and + buttons in the top right of the BASE track's panel change how long the scene lasts. + pastes a copy
 of the scene's last pass (the base and every track's hits) after the end of the loop, so the loop is
 twice as long; pressing it again copies the pass that is now last (passes 1 and 2 become 1, 2, 2, then
 1, 2, 2, 2). Each copy then has its own hits: they can be played, erased and re-recorded without changing the
@@ -42,8 +46,8 @@ marker on a thin line). It is only a display, and it is delayed to match what yo
 
 ## On-screen keyboard
 
-The keyboard button (left of the ⋯ button) opens a piano keyboard at the bottom of the screen (two octaves and
-a C). Pressing its keys plays the selected track's sample at that pitch, exactly like a MIDI keyboard
+The keyboard button (left of the ⋯ button) opens a piano keyboard across the whole width of the bottom of the screen
+(two octaves and a C). Pressing its keys plays the selected track's sample at that pitch, exactly like a MIDI keyboard
 does (and with INPUT on it records the notes onto the loop), at a fixed velocity of 100. While it is
 open, the computer keys also play it, laid out like a piano (the letters are printed on the keys):
 

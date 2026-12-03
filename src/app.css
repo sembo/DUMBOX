@@ -31,8 +31,6 @@
   --panel-height: calc(var(--btn-height) + 38px);
   --led-size: 10px;
   --seek-height: 6px;
-  /* The column of controls to the right of the base track. */
-  --side-width: 44px;
   /* The on-screen piano keyboard: its height, and its colors. */
   --keyboard-height: 190px;
   --key-white: #d8d8d8;

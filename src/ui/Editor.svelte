@@ -118,12 +118,6 @@
         </label>
       {/each}
     </div>
-
-    {#if !isBase}
-      <button class="btn remove" aria-label="Remove track" onclick={() => studio.removeTrack(track.id)}>
-        <Icon name="trash" />
-      </button>
-    {/if}
   </div>
 </div>
 
@@ -227,8 +221,5 @@
   input[type='range'] {
     width: 100%;
     accent-color: var(--accent);
-  }
-  .remove {
-    color: var(--text-dim);
   }
 </style>

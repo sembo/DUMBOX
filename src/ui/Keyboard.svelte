@@ -83,8 +83,6 @@
     right: 0;
     bottom: 0;
     z-index: 8;
-    max-width: calc(var(--max-width) + var(--side-width) + var(--gap));
-    margin: 0 auto;
     height: var(--keyboard-height);
     padding: var(--gap);
     padding-bottom: calc(var(--gap) + env(safe-area-inset-bottom));

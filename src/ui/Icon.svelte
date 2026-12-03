@@ -17,7 +17,6 @@
     close: '<path d="M6 6l12 12M18 6 6 18"/>',
     metronome: '<path d="M9 21 11 4h2l2 17z"/><path d="M12 16 16 7"/><path d="M7 21h10"/>',
     duplicate: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/>',
-    trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
   } as const
   export type IconName = keyof typeof ICONS
 </script>
