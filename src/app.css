@@ -48,20 +48,14 @@
   --key-black: #262626;
   --key-black-text: #999;
   --wave-height: 140px;
-  /* The widest the screen gets. A phone (and a narrow window) never reaches it; a PC browser uses the whole window width. */
-  --max-width: 560px;
+  /* The widest the screen gets. None: the layout uses the whole width of the window or screen (a phone held upright is narrow anyway,
+     and the number of track circles in a row follows the width). Give it a size to limit the width again. */
+  --max-width: none;
 
   color-scheme: dark;
   font-family: -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif;
   color: var(--text);
   background: var(--bg);
-}
-
-/* A PC browser (a mouse, which can hover) uses the whole width of the window. The phone layout is unchanged. */
-@media (hover: hover) and (pointer: fine) {
-  :root {
-    --max-width: none;
-  }
 }
 
 * {
