@@ -83,6 +83,8 @@ class Studio {
   starting = $state(false)
   /** Past the first screen: a project has been started or opened. (The audio can be running before that.) */
   entered = $state(false)
+  /** A project file the app was launched with (double-clicked in Finder). Waits on the first screen for a tap. */
+  launchFile = $state<File | null>(null)
   scenes = $state<Scene[]>([newScene(INITIAL_SCENE)])
   /** The scene being played and edited. */
   sceneId = $state<SceneId>(INITIAL_SCENE)
@@ -161,11 +163,21 @@ class Studio {
    * cannot be opened, the first screen stays.
    */
   async openProjectAtStart() {
-    const picking = pickFile()
+    const picking = this.launchFile ? Promise.resolve(this.launchFile) : pickFile()
+    this.launchFile = null
     const starting = this.start()
     const file = await picking
     await starting
     if (file && this.engine && (await this.openProject(file))) this.entered = true
+  }
+
+  /**
+   * A project file handed to the app by the system. Once the app is running it opens at once; on the first screen it
+   * waits for a tap, because the audio can only start from one.
+   */
+  receiveLaunchFile(file: File) {
+    if (this.entered) void this.openProject(file)
+    else this.launchFile = file
   }
 
   async start() {

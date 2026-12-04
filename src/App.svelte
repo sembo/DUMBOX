@@ -77,88 +77,27 @@
       <button class="choice" disabled={studio.starting} onclick={() => studio.newProject()}>NEW PROJECT</button>
       <button class="choice" disabled={studio.starting} onclick={() => studio.openProjectAtStart()}>OPEN PROJECT</button>
     </div>
-    <span class="hint">{studio.starting ? 'STARTING…' : ''}</span>
+    <span class="hint">{studio.starting ? 'STARTING…' : (studio.launchFile?.name.toUpperCase() ?? '')}</span>
   </div>
 {:else}
   <main>
-    <div class="topbar">
-      <button
-        class="btn transport"
-        class:active={studio.playing}
-        aria-label={studio.playing ? 'Stop' : 'Play'}
-        disabled={!studio.hasBase}
-        onclick={() => studio.togglePlay()}
-      >
-        <Icon name={studio.playing ? 'stop' : 'play'} />
-      </button>
-      <Led count={studio.flashes.base ?? 0} />
-      <!-- A record dot: red on the usual button grey while off; when on, the button turns red and the dot white. -->
-      <button
-        class="btn input"
-        class:on={studio.inputOn}
-        aria-label="Input"
-        aria-pressed={studio.inputOn}
-        onclick={() => studio.toggleInput()}
-      >
-        <Icon name="rec" size={22} />
-      </button>
-      <button
-        class="btn tool"
-        class:on={studio.metronomeOn}
-        aria-label="Metronome"
-        aria-pressed={studio.metronomeOn}
-        disabled={!studio.hasBase}
-        onclick={() => studio.toggleMetronome()}
-      >
-        <Icon name="metronome" size={20} />
-      </button>
-      <span class="spacer"></span>
-      <button
-        class="btn tool"
-        class:on={studio.keyboardOpen}
-        aria-label="Keyboard"
-        aria-pressed={studio.keyboardOpen}
-        onclick={() => studio.toggleKeyboard()}
-      >
-        <Icon name="keyboard" size={20} />
-      </button>
-      <button class="btn icon" class:active={showSettings} aria-label="Settings" onclick={() => (showSettings = !showSettings)}>
-        <Icon name="more" />
-      </button>
-    </div>
-
-    <!-- One button per scene. Pointer-down, so the switch lands the moment it is touched. -->
-    <div class="scenes" role="group" aria-label="Scenes">
-      {#each studio.scenes as scene, i (scene.id)}
-        <button
-          class="btn scene"
-          class:current={scene.id === studio.sceneId}
-          aria-pressed={scene.id === studio.sceneId}
-          disabled={studio.recordingId !== null}
-          onpointerdown={() => studio.selectScene(scene.id)}
-        >
-          {i + 1}
-        </button>
+    <!-- Tracks stack upward: the base sits at the bottom of the stack (just above the scenes), new tracks pile on top. -->
+    <div class="stack" bind:clientWidth={stackWidth}>
+      {#each rows as row, r (r)}
+        <div class="row" class:alone={r === 0} style:--columns={row.length}>
+          {#each row as cell (cell.track?.id ?? 'add')}
+            {#if cell.track}
+              <TrackPanel track={cell.track} />
+            {:else}
+              <!-- The space the next track will take. Appears once there is a base to build on. -->
+              <button class="next" aria-label="Add track" onclick={() => studio.addTrack()}>
+                <Icon name="add" />
+              </button>
+            {/if}
+          {/each}
+        </div>
       {/each}
-      <!-- Copy the current scene / add an empty one. Outlined, so they read as actions, not scenes. -->
-      <button
-        class="btn scene outlined"
-        aria-label="Duplicate scene"
-        disabled={!studio.hasBase || studio.recordingId !== null}
-        onclick={() => studio.duplicateScene()}
-      >
-        <Icon name="duplicate" size={18} />
-      </button>
-      <button
-        class="btn scene outlined"
-        aria-label="Add empty scene"
-        disabled={studio.recordingId !== null}
-        onclick={() => studio.addScene()}
-      >
-        <Icon name="add" size={18} />
-      </button>
     </div>
-
     {#if showSettings}
       <div class="settings">
         <label>
@@ -208,23 +147,85 @@
       </div>
     {/if}
 
-    <!-- Tracks stack upward: the base sits at the bottom, new tracks pile on top. -->
-    <div class="stack" bind:clientWidth={stackWidth}>
-      {#each rows as row, r (r)}
-        <div class="row" class:alone={r === 0} style:--columns={row.length}>
-          {#each row as cell (cell.track?.id ?? 'add')}
-            {#if cell.track}
-              <TrackPanel track={cell.track} />
-            {:else}
-              <!-- The space the next track will take. Appears once there is a base to build on. -->
-              <button class="next" aria-label="Add track" onclick={() => studio.addTrack()}>
-                <Icon name="add" />
-              </button>
-            {/if}
-          {/each}
-        </div>
+    <!-- One button per scene. Pointer-down, so the switch lands the moment it is touched. -->
+    <div class="scenes" role="group" aria-label="Scenes">
+      {#each studio.scenes as scene, i (scene.id)}
+        <button
+          class="btn scene"
+          class:current={scene.id === studio.sceneId}
+          aria-pressed={scene.id === studio.sceneId}
+          disabled={studio.recordingId !== null}
+          onpointerdown={() => studio.selectScene(scene.id)}
+        >
+          {i + 1}
+        </button>
       {/each}
+      <!-- Copy the current scene / add an empty one. Outlined, so they read as actions, not scenes. -->
+      <button
+        class="btn scene outlined"
+        aria-label="Duplicate scene"
+        disabled={!studio.hasBase || studio.recordingId !== null}
+        onclick={() => studio.duplicateScene()}
+      >
+        <Icon name="duplicate" size={18} />
+      </button>
+      <button
+        class="btn scene outlined"
+        aria-label="Add empty scene"
+        disabled={studio.recordingId !== null}
+        onclick={() => studio.addScene()}
+      >
+        <Icon name="add" size={18} />
+      </button>
     </div>
+
+    <!-- The toolbar, at the bottom of the screen. -->
+    <div class="toolbar">
+      <button
+        class="btn transport"
+        class:active={studio.playing}
+        aria-label={studio.playing ? 'Stop' : 'Play'}
+        disabled={!studio.hasBase}
+        onclick={() => studio.togglePlay()}
+      >
+        <Icon name={studio.playing ? 'stop' : 'play'} />
+      </button>
+      <Led count={studio.flashes.base ?? 0} />
+      <!-- A record dot: red on the usual button grey while off; when on, the button turns red and the dot white. -->
+      <button
+        class="btn input"
+        class:on={studio.inputOn}
+        aria-label="Input"
+        aria-pressed={studio.inputOn}
+        onclick={() => studio.toggleInput()}
+      >
+        <Icon name="rec" size={22} />
+      </button>
+      <button
+        class="btn tool"
+        class:on={studio.metronomeOn}
+        aria-label="Metronome"
+        aria-pressed={studio.metronomeOn}
+        disabled={!studio.hasBase}
+        onclick={() => studio.toggleMetronome()}
+      >
+        <Icon name="metronome" size={20} />
+      </button>
+      <span class="spacer"></span>
+      <button
+        class="btn tool"
+        class:on={studio.keyboardOpen}
+        aria-label="Keyboard"
+        aria-pressed={studio.keyboardOpen}
+        onclick={() => studio.toggleKeyboard()}
+      >
+        <Icon name="keyboard" size={20} />
+      </button>
+      <button class="btn icon" class:active={showSettings} aria-label="Settings" onclick={() => (showSettings = !showSettings)}>
+        <Icon name="more" />
+      </button>
+    </div>
+
     <!-- Room for the on-screen keyboard, so it never covers the tracks. -->
     {#if studio.keyboardOpen}
       <div class="kb-room"></div>
@@ -302,7 +303,8 @@
   main {
     max-width: var(--max-width);
     margin: 0 auto;
-    min-height: 100dvh;
+    /* The screen is as tall as the window: the tracks scroll inside it, and the scenes and toolbar stay at the bottom. */
+    height: 100dvh;
     display: flex;
     flex-direction: column;
     gap: var(--gap);
@@ -310,7 +312,7 @@
     padding-top: calc(var(--gap) + env(safe-area-inset-top));
     padding-bottom: calc(var(--gap) + env(safe-area-inset-bottom));
   }
-  .topbar {
+  .toolbar {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -354,7 +356,7 @@
   .scene {
     flex: 0 0 auto;
     min-width: 44px;
-    height: 36px;
+    height: var(--scene-height);
     padding: 0 12px;
     font-size: 12px;
     color: var(--text-dim);
@@ -446,6 +448,7 @@
     margin: calc(var(--gap) * -1) calc(var(--gap) * -1) 0;
     padding: var(--gap) var(--gap) 0;
     flex: 1;
+    min-height: 0;
     display: flex;
     flex-direction: column-reverse;
     justify-content: flex-start;
@@ -502,7 +505,7 @@
     position: fixed;
     left: var(--gap);
     right: var(--gap);
-    bottom: calc(var(--gap) + env(safe-area-inset-bottom));
+    bottom: calc(var(--bars-height) + env(safe-area-inset-bottom));
     padding: 12px;
     background: var(--btn-active);
     color: var(--text);
@@ -514,13 +517,13 @@
   }
   .notice.above-keyboard,
   .error.above-keyboard {
-    bottom: calc(var(--keyboard-height) + var(--gap));
+    bottom: calc(var(--keyboard-height) + var(--bars-height));
   }
   .error {
     position: fixed;
     left: var(--gap);
     right: var(--gap);
-    bottom: calc(var(--gap) + env(safe-area-inset-bottom));
+    bottom: calc(var(--bars-height) + env(safe-area-inset-bottom));
     padding: 12px;
     background: var(--rec);
     color: #fff;

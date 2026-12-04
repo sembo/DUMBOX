@@ -7,6 +7,13 @@ on a track while the loop runs and the hit lands where you pressed. Hold Delete 
 the hits you hear. Hits are only placed while INPUT is on (the red record-dot button; it turns red while on); turn it off to practise.
 No piano roll — each track is a circle that lights up when it sounds.
 
+The toolbar (play, INPUT, metronome, keyboard, ⋯) is at the bottom of the screen, with the scene buttons just above it,
+then the base, and new tracks pile up above that (scroll up for the older ones).
+
+It can be installed as an app (Chrome: the install button in the address bar; Safari on Mac: Add to Dock; iPhone / iPad:
+Add to Home Screen) and then opens in its own window and works offline. In the Chrome-installed app, double-clicking a
+`.dumbox` file opens it.
+
 Every track is a round panel with its name under it. The base is on a row of its own; the other tracks sit
 two to a row on a phone held upright (the layout uses the whole width of the window or screen, on a PC and an iPad too, so more fit in a row). A new track has a Rec button in the middle; once it has a sound the middle is the Play
 button. Around it: Edit at 12 o'clock, Solo at 3, Erase at 6 and Mute at 9. Press and hold (or right-click)
@@ -149,7 +156,7 @@ Double-click (or double-tap) a slider to put it back to its default value.
   sound instead of a recording: Insert Sine, Triangle, Square, Saw or Noise. It lasts 2 seconds (a
   tone is A3, 220 Hz, a whole number of cycles, so it loops without a seam) at half of full scale. It
   replaces the track's sound like a new recording does, hits stay, and trim, pitch and the effects
-  work on it as usual. On a phone, which has no right button, long-press Rec for the same menu.
+  work on it as usual. On a phone, which has no right button, long-press Rec for the same menu. The Rec button in a track's editor has the same menu, so a track that already has a sound can be given a generated one too.
   Esc or a click elsewhere closes a menu.
 
 ## Audio files
@@ -204,3 +211,4 @@ Microphone access needs HTTPS (or localhost), so test on iPhone from the deploye
 - `src/project/` — the project file: `project.ts` (format), `zip.ts`, `wav.ts`, `files.ts` (save / pick a file)
 - `src/ui/` — Svelte components (`Keyboard.svelte` is the on-screen keyboard)
 - `src/app.css` — design tokens (colors, sizes)
+

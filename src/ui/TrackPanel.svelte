@@ -1,10 +1,10 @@
 <script lang="ts">
   import { menu } from '../app/menu.svelte'
   import { studio, type Track } from '../app/studio.svelte'
-  import { SOUNDS } from '../engine/dsp/generate'
   import { BASE_ID, MAX_REPEATS } from '../engine/types'
   import { doubleTap } from './doubleTap'
   import Icon from './Icon.svelte'
+  import { LONG_PRESS_MS, recPress } from './recPress'
 
   let { track }: { track: Track } = $props()
 
@@ -81,37 +81,8 @@
     e.preventDefault()
     menu.show(e.clientX, e.clientY, [{ label: 'Delete All', action: () => studio.clearHits(track.id) }])
   }
-  function recMenu(x: number, y: number) {
-    if (studio.recordingId !== null) return
-    menu.show(
-      x,
-      y,
-      SOUNDS.map((s) => ({ label: `Insert ${s.label}`, action: () => studio.insertSound(track.id, s.kind) })),
-    )
-  }
-  function recContext(e: MouseEvent) {
-    e.preventDefault()
-    recMenu(e.clientX, e.clientY)
-  }
+  const rec = recPress(() => track.id)
 
-  const LONG_PRESS_MS = 500
-  let pressTimer = 0
-  /** After a long press opened the menu, the release must not also count as a tap on Rec. */
-  let swallowTap = false
-  function recDown(e: PointerEvent) {
-    swallowTap = false
-    if (e.pointerType !== 'touch') return
-    const { clientX, clientY } = e
-    window.clearTimeout(pressTimer)
-    pressTimer = window.setTimeout(() => {
-      swallowTap = true
-      // A little away from the finger, so the first item is not under it.
-      recMenu(clientX, clientY + 24)
-    }, LONG_PRESS_MS)
-  }
-  function recUp() {
-    window.clearTimeout(pressTimer)
-  }
   // The circle itself (not a button on it): right-click, or a long press with a finger, opens a menu with Delete Track.
   function dialMenu(x: number, y: number) {
     menu.show(x, y, [{ label: 'Delete Track', action: () => studio.removeTrack(track.id) }])
@@ -135,13 +106,6 @@
   }
   function dialUp() {
     window.clearTimeout(dialTimer)
-  }
-  function recClick() {
-    if (swallowTap) {
-      swallowTap = false
-      return
-    }
-    void studio.toggleRecord(track.id)
   }
 </script>
 
@@ -194,12 +158,12 @@
         class="btn center rec"
         class:active={recording}
         aria-label="Rec"
-        onclick={recClick}
-        oncontextmenu={recContext}
-        onpointerdown={recDown}
-        onpointerup={recUp}
-        onpointercancel={recUp}
-        onpointerleave={recUp}
+        onclick={rec.click}
+        oncontextmenu={rec.context}
+        onpointerdown={rec.down}
+        onpointerup={rec.up}
+        onpointercancel={rec.up}
+        onpointerleave={rec.up}
       >
         <Icon name="rec" size={30} />
       </button>

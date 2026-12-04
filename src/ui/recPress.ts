@@ -1,0 +1,54 @@
+// What a Rec button does besides recording: a right-click (or a long press with a finger) opens a menu that fills
+// the track with a generated sound instead. Shared by the Rec button on a track's circle and the one in the editor.
+
+import { menu } from '../app/menu.svelte'
+import { studio } from '../app/studio.svelte'
+import { SOUNDS } from '../engine/dsp/generate'
+import type { TrackId } from '../engine/types'
+
+/** How long a finger must stay down for a long press. */
+export const LONG_PRESS_MS = 500
+
+/** The event handlers of one Rec button, for the track `id()` gives. */
+export function recPress(id: () => TrackId) {
+  let timer = 0
+  /** After a long press opened the menu, the release must not also count as a tap on Rec. */
+  let swallowTap = false
+
+  function open(x: number, y: number) {
+    if (studio.recordingId !== null) return
+    menu.show(
+      x,
+      y,
+      SOUNDS.map((s) => ({ label: `Insert ${s.label}`, action: () => studio.insertSound(id(), s.kind) })),
+    )
+  }
+
+  return {
+    context(e: MouseEvent) {
+      e.preventDefault()
+      open(e.clientX, e.clientY)
+    },
+    down(e: PointerEvent) {
+      swallowTap = false
+      if (e.pointerType !== 'touch') return
+      const { clientX, clientY } = e
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => {
+        swallowTap = true
+        // A little away from the finger, so the first item is not under it.
+        open(clientX, clientY + 24)
+      }, LONG_PRESS_MS)
+    },
+    up() {
+      window.clearTimeout(timer)
+    },
+    click() {
+      if (swallowTap) {
+        swallowTap = false
+        return
+      }
+      void studio.toggleRecord(id())
+    },
+  }
+}

@@ -4,6 +4,7 @@
   import { BASE_ID, DEFAULT_FX, type FxKnob, type FxParams } from '../engine/types'
   import { doubleTap } from './doubleTap'
   import Icon from './Icon.svelte'
+  import { recPress } from './recPress'
   import Waveform from './Waveform.svelte'
 
   let { track }: { track: Track } = $props()
@@ -33,6 +34,9 @@
     }
     return ''
   }
+
+  // The Rec button works like the one on the track's circle: a right-click or a long press offers generated sounds.
+  const rec = recPress(() => track.id)
 
   const sample = $derived(track.sample!)
   const isBase = $derived(track.id === BASE_ID)
@@ -81,7 +85,12 @@
         class="btn rec"
         class:active={recording}
         aria-label="Rec"
-        onclick={() => studio.toggleRecord(track.id)}
+        onclick={rec.click}
+        oncontextmenu={rec.context}
+        onpointerdown={rec.down}
+        onpointerup={rec.up}
+        onpointercancel={rec.up}
+        onpointerleave={rec.up}
       >
         <Icon name="rec" />
       </button>
