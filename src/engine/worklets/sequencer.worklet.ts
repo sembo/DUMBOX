@@ -55,6 +55,8 @@ interface TrackState {
   deleting: boolean
   audible: boolean
   env: Envelope
+  /** Live notes being recorded onto the loop: where each landed, and the frame the key went down, until its note-off. */
+  placing: Map<number, { at: number; from: number }>
 }
 
 interface SceneState {
@@ -138,7 +140,7 @@ class SequencerProcessor extends AudioWorkletProcessor {
   private track(id: TrackId, scene: SceneState = this.scene): TrackState {
     let t = scene.tracks.get(id)
     if (!t) {
-      t = { sample: null, hits: [], voices: [], deleting: false, audible: true, env: NO_ENVELOPE }
+      t = { sample: null, hits: [], voices: [], deleting: false, audible: true, env: NO_ENVELOPE, placing: new Map() }
       scene.tracks.set(id, t)
     }
     return t
@@ -176,14 +178,17 @@ class SequencerProcessor extends AudioWorkletProcessor {
       }
       case 'noteOff': {
         const t = this.track(cmd.id)
-        if (t.env.release <= 0) break
-        // Only live notes have a note-off; placed hits play out.
-        const v = t.voices.find((x) => x.note === cmd.note && x.live && !x.releasing)
-        if (v) {
-          v.releasing = true
-          v.relFrom = envelopeLevel(v.age, t.env)
-          v.relStep = 1 / t.env.release
+        // A note being recorded onto the loop remembers how long the key was held, so its note-off can be played back.
+        const placing = t.placing.get(cmd.note)
+        if (placing) {
+          t.placing.delete(cmd.note)
+          const hit = t.hits.find((h) => h.at === placing.at && h.note === cmd.note && h.len === undefined)
+          if (hit && this.loopLen > 1) {
+            hit.len = Math.min(this.loopLen - 1, Math.max(1, Math.round(currentFrame - placing.from)))
+            this.send({ type: 'hits', scene: this.activeId, id: cmd.id, hits: t.hits.slice() })
+          }
         }
+        releaseNote(t, cmd.note, true)
         break
       }
       case 'setSample': {
@@ -214,7 +219,7 @@ class SequencerProcessor extends AudioWorkletProcessor {
         copy.repeats = from.repeats
         copy.baseAudible = from.baseAudible
         for (const [id, t] of from.tracks) {
-          copy.tracks.set(id, { ...t, hits: t.hits.slice(), voices: [], deleting: false })
+          copy.tracks.set(id, { ...t, hits: t.hits.slice(), voices: [], deleting: false, placing: new Map() })
         }
         this.scenes.set(cmd.to, copy)
         break
@@ -244,7 +249,9 @@ class SequencerProcessor extends AudioWorkletProcessor {
         startVoice(t, cmd.note, cmd.velocity, cmd.live === true)
         if (t.audible || cmd.live) this.send({ type: 'fired', id: cmd.id })
         if (cmd.place !== false && this.inputEnabled && this.playing && this.loopLen > 0) {
-          t.hits.push({ at: mod(this.playhead - this.latency, this.loopLen), note: cmd.note, vel: cmd.velocity })
+          const at = mod(this.playhead - this.latency, this.loopLen)
+          t.hits.push({ at, note: cmd.note, vel: cmd.velocity })
+          t.placing.set(cmd.note, { at, from: currentFrame })
           this.send({ type: 'hits', scene: this.activeId, id: cmd.id, hits: t.hits.slice() })
         }
         break
@@ -363,11 +370,17 @@ class SequencerProcessor extends AudioWorkletProcessor {
           for (const h of t.hits) {
             const off = windowOffset(h.at, start, n, len)
             if (off >= 0) starts.push({ off, note: h.note, vel: h.vel })
+            // The key was let go: the note's release starts here (a track with no release plays on).
+            if (h.len && t.env.release > 0) {
+              const endOff = windowOffset((h.at + h.len) % len, start, n, len)
+              if (endOff >= 0) starts.push({ off: endOff, note: h.note, vel: 0, end: true })
+            }
           }
           if (starts.length > 0) {
-            starts.sort((a, b) => a.off - b.off)
+            // At one frame an end comes first, so it does not cut the note that starts there.
+            starts.sort((a, b) => a.off - b.off || Number(b.end === true) - Number(a.end === true))
             // The LED follows the sound: a silenced track stays dark.
-            if (t.audible) this.send({ type: 'fired', id })
+            if (t.audible && starts.some((x) => !x.end)) this.send({ type: 'fired', id })
           }
         }
       }
@@ -533,6 +546,18 @@ interface Start {
   off: number
   note: number
   vel: number
+  /** Not a start: the key of a placed note is let go here. */
+  end?: boolean
+}
+
+/** Begin the fade-out of a sounding note (the live one if `live`, else the placed one). Does nothing without a release. */
+function releaseNote(t: TrackState, note: number, live: boolean) {
+  if (t.env.release <= 0) return
+  const v = t.voices.find((x) => x.note === note && x.live === live && !x.releasing)
+  if (!v) return
+  v.releasing = true
+  v.relFrom = envelopeLevel(v.age, t.env)
+  v.relStep = 1 / t.env.release
 }
 
 /** Start a note. The same note again restarts its voice; a ninth note takes over the oldest voice. */
@@ -566,7 +591,8 @@ function renderVoices(t: TrackState, out: Float32Array, n: number, starts: Start
   let next = 0
   for (let i = 0; i < n; i++) {
     while (next < starts.length && starts[next].off === i) {
-      startVoice(t, starts[next].note, starts[next].vel)
+      if (starts[next].end) releaseNote(t, starts[next].note, false)
+      else startVoice(t, starts[next].note, starts[next].vel)
       next++
     }
     if (t.voices.length === 0) continue

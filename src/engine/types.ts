@@ -24,6 +24,11 @@ export interface Hit {
   note: number
   /** MIDI velocity, 1..127. */
   vel: number
+  /**
+   * How long the key was held, in frames (loop frames in the engine, raw base frames in the app). Absent when the hit
+   * was placed by a button, which has no note-off. At the end of it the note's release starts (if the track has one).
+   */
+  len?: number
   /** App only: the pass of an extended scene the hit belongs to, 0 (or absent) = the first. */
   seg?: number
 }

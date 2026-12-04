@@ -236,11 +236,11 @@ class Studio {
       const length = this.loopFrames(sc)
       const outside: Hit[] = []
       // Reuse the stored hit for hits the engine already had, so conversions never accumulate error.
-      const keyOf = (at: number, h: Hit) => `${at}/${h.note}/${h.vel}`
+      const keyOf = (at: number, h: Hit) => `${at}/${h.note}/${h.vel}/${h.len ?? 0}`
       const known = new Map<string, Hit>()
       for (const h of t.hits) {
         if (h.at < start || h.at >= end) outside.push(h)
-        else known.set(keyOf(this.loopFrameOf(sc, h), h), h)
+        else known.set(keyOf(this.loopFrameOf(sc, h), { ...h, len: this.loopLenOf(sc, h) }), h)
       }
       t.hits = [
         ...outside,
@@ -249,6 +249,7 @@ class Studio {
           if (known1) return known1
           const seg = Math.min(sc.repeats - 1, Math.floor(l.at / length))
           const hit: Hit = { at: this.toRaw(sc, l.at - seg * length), note: l.note, vel: l.vel }
+          if (l.len) hit.len = l.len * this.baseRange(sc).ratio
           if (seg > 0) hit.seg = seg
           return hit
         }),
@@ -292,12 +293,20 @@ class Studio {
     return Math.min(length - 1, this.toLoop(sc, h.at)) + (h.seg ?? 0) * length
   }
 
+  /** How long a hit's key was held, in loop frames (0 = not recorded). */
+  private loopLenOf(sc: Scene, h: Hit): number {
+    return h.len ? Math.max(1, Math.round(h.len / this.baseRange(sc).ratio)) : 0
+  }
+
   /** Convert a track's hits to loop frames for the engine, dropping those outside the trim. */
   private loopHits(sc: Scene, t: Track): Hit[] {
     const { start, end } = this.baseRange(sc)
     return t.hits
       .filter((h) => h.at >= start && h.at < end && (h.seg ?? 0) < sc.repeats)
-      .map((h) => ({ at: this.loopFrameOf(sc, h), note: h.note, vel: h.vel }))
+      .map((h) => {
+        const len = this.loopLenOf(sc, h)
+        return { at: this.loopFrameOf(sc, h), note: h.note, vel: h.vel, ...(len ? { len } : {}) }
+      })
   }
 
   // --- Extending the scene ----------------------------------------------
@@ -857,7 +866,8 @@ class Studio {
       // Hits are frames of the base recording, so they scale with the base's rate.
       const baseRate = sc.tracks[0].sample?.sampleRate ?? engine.sampleRate
       for (const t of sc.tracks) {
-        t.hits = t.hits.map((h) => ({ ...h, at: (h.at * engine.sampleRate) / baseRate }))
+        const scale = engine.sampleRate / baseRate
+        t.hits = t.hits.map((h) => ({ ...h, at: h.at * scale, ...(h.len ? { len: h.len * scale } : {}) }))
         const s = t.sample
         if (!s || s.sampleRate === engine.sampleRate) continue
         const factor = engine.sampleRate / s.sampleRate

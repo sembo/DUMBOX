@@ -22,6 +22,18 @@ interface Voice {
   pos: number
   step: number
   gain: number
+  /** Fading out after the key was let go: the level it started from, and the fade's progress from 1 to 0. */
+  releasing: boolean
+  relFrom: number
+  rel: number
+  relStep: number
+}
+
+/** A hit's start, or the moment its key is let go. */
+interface Event {
+  at: number
+  hit: Hit
+  end: boolean
 }
 
 /**
@@ -48,13 +60,22 @@ export function mixLoop(base: Float32Array | null, baseFrames: number, repeats: 
 function mixTrack(t: MixTrack, voices: Voice[], lap: Float32Array, len: number) {
   const s = t.sample
   if (s.length === 0) return
-  const hits = t.hits.filter((h) => h.at >= 0 && h.at < len).sort((a, b) => a.at - b.at)
+  const events: Event[] = []
+  for (const h of t.hits) {
+    if (h.at < 0 || h.at >= len) continue
+    events.push({ at: h.at, hit: h, end: false })
+    // The key was let go: the release starts there (a track with no release plays on). It can wrap into the next lap.
+    if (h.len && t.env.release > 0) events.push({ at: (h.at + h.len) % len, hit: h, end: true })
+  }
+  // At one frame an end comes first, so it does not cut the note that starts there.
+  events.sort((a, b) => a.at - b.at || Number(b.end) - Number(a.end))
   const flat = isFlat(t.env)
   let next = 0
   for (let i = 0; i < len; i++) {
-    while (next < hits.length && hits[next].at <= i) {
-      startVoice(voices, hits[next].note, hits[next].vel)
-      next++
+    while (next < events.length && events[next].at <= i) {
+      const e = events[next++]
+      if (e.end) releaseVoice(voices, e.hit.note, t.env)
+      else startVoice(voices, e.hit.note, e.hit.vel)
     }
     if (voices.length === 0) continue
     let sum = 0
@@ -62,8 +83,15 @@ function mixTrack(t: MixTrack, voices: Voice[], lap: Float32Array, len: number) 
       const at = Math.floor(v.pos)
       const a = s[at]
       const b = at + 1 < s.length ? s[at + 1] : 0
-      const level = flat ? 1 : envelopeLevel(v.age, t.env)
-      v.age++
+      let level = 1
+      if (v.releasing) {
+        level = v.relFrom * v.rel * v.rel
+        v.rel -= v.relStep
+        if (v.rel <= 0) v.pos = s.length
+      } else {
+        if (!flat) level = envelopeLevel(v.age, t.env)
+        v.age++
+      }
       sum += (a + (b - a) * (v.pos - at)) * v.gain * level
       v.pos += v.step
     }
@@ -72,9 +100,17 @@ function mixTrack(t: MixTrack, voices: Voice[], lap: Float32Array, len: number) 
   }
 }
 
+function releaseVoice(voices: Voice[], note: number, env: Envelope) {
+  const v = voices.find((x) => x.note === note && !x.releasing)
+  if (!v) return
+  v.releasing = true
+  v.relFrom = envelopeLevel(v.age, env)
+  v.relStep = 1 / env.release
+}
+
 function startVoice(voices: Voice[], note: number, velocity: number) {
   const same = voices.findIndex((v) => v.note === note)
   if (same >= 0) voices.splice(same, 1)
   else if (voices.length >= MAX_VOICES) voices.shift()
-  voices.push({ note, age: 0, pos: 0, step: Math.pow(2, (note - ROOT_NOTE) / 12), gain: velocity / 127 })
+  voices.push({ note, age: 0, pos: 0, step: Math.pow(2, (note - ROOT_NOTE) / 12), gain: velocity / 127, releasing: false, relFrom: 1, rel: 1, relStep: 0 })
 }

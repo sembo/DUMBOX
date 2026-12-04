@@ -102,8 +102,10 @@ is played (a high note does not shorten them). With REVERSE on, the envelope sta
 
 The release answers to the note-off of the MIDI keyboard and of the on-screen keyboard (including its
 computer keys): letting go of a key fades the note out over the release time. Without a release, a
-note-off does nothing, as before. The Play button and Space, and notes already placed on the loop,
-have no note-off, so they play through (with the attack and decay). The SAMPLES export has the attack and
+note-off does nothing, as before. A note played from those keyboards while INPUT is on is placed on the loop
+together with how long the key was held, so on every pass the release starts where the key was let go (the
+LOOP export does the same, and the MIDI export gives the note that length). The Play button and Space have no
+note-off, so what they place plays through (with the attack and decay). The SAMPLES export has the attack and
 decay applied; the release is left out, because it depends on when a note ends.
 
 ## Projects

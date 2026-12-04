@@ -5,7 +5,7 @@
 const PPQ = 480
 const BEATS = 4
 const LOOP_TICKS = PPQ * BEATS
-/** Length of a placed note: a sixteenth. DUMBOX has no note-off, so every hit is a short trigger. */
+/** Length of a placed note that has no recorded length (placed by a button): a sixteenth. */
 const NOTE_TICKS = PPQ / 4
 /** Channel 10 (index 9) is the drum channel; these notes are pitched, so it is left out. */
 const CHANNELS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15]
@@ -17,6 +17,8 @@ export interface MidiNote {
   note: number
   /** MIDI velocity, 1..127. */
   vel: number
+  /** How long the key was held, in frames. Absent = a short trigger. */
+  len?: number
 }
 
 export interface MidiTrack {
@@ -87,12 +89,14 @@ function noteTrack(t: MidiTrack, channel: number, loopFrames: number, bars: numb
     const placed = t.notes
       .map((n) => ({ ...n, tick: Math.min(total - 1, Math.max(0, Math.round((n.at / loopFrames) * LOOP_TICKS))) }))
       .sort((a, b) => a.tick - b.tick)
-    // The note ends at the next hit of the same note, if that comes sooner than a sixteenth, or at the end of the loop.
+    // The note lasts as long as the key was held (a sixteenth if that is not known), and ends at the next hit of the same
+    // note if that comes sooner, or at the end of the loop.
     const lastOfNote = new Map<number, number>()
     const length: number[] = []
     for (let i = placed.length - 1; i >= 0; i--) {
       const next = lastOfNote.get(placed[i].note)
-      length[i] = next === undefined ? NOTE_TICKS : Math.min(NOTE_TICKS, next - placed[i].tick)
+      const held = placed[i].len ? Math.max(1, Math.round((placed[i].len! / loopFrames) * LOOP_TICKS)) : NOTE_TICKS
+      length[i] = next === undefined ? held : Math.min(held, next - placed[i].tick)
       lastOfNote.set(placed[i].note, placed[i].tick)
     }
     placed.forEach((n, i) => {

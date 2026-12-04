@@ -43,7 +43,7 @@ const FORMAT = 'drumbox-project'
  * 2: a hit is { at, note, vel } instead of just its position.
  * 3: a scene has `repeats` (passes of the base), and a hit in a later pass has `seg`.
  */
-const VERSION = 3
+const VERSION = 4
 
 export function encodeProject(project: Project): Uint8Array {
   const audio: ZipEntry[] = []
@@ -72,7 +72,7 @@ export function encodeProject(project: Project): Uint8Array {
         name: t.name,
         mute: t.mute,
         solo: t.solo,
-        hits: t.hits.map((h) => ({ at: h.at, note: h.note, vel: h.vel, ...(h.seg ? { seg: h.seg } : {}) })),
+        hits: t.hits.map((h) => ({ at: h.at, note: h.note, vel: h.vel, ...(h.len ? { len: h.len } : {}), ...(h.seg ? { seg: h.seg } : {}) })),
         sample: t.sample && {
           file: store(t.sample),
           trimStart: t.sample.trimStart,
@@ -122,10 +122,12 @@ function readHit(v: unknown): Hit {
   const whole = (x: unknown, lo: number, hi: number, fallback: number) =>
     typeof x === 'number' && Number.isFinite(x) ? Math.min(hi, Math.max(lo, Math.round(x))) : fallback
   const seg = whole(h.seg, 0, MAX_REPEATS - 1, 0)
+  const len = typeof h.len === 'number' && Number.isFinite(h.len) && h.len > 0 ? h.len : 0
   return {
     at: number(h.at, 'hit position'),
     note: whole(h.note, 0, 127, ROOT_NOTE),
     vel: whole(h.vel, 1, 127, DEFAULT_VELOCITY),
+    ...(len ? { len } : {}),
     ...(seg > 0 ? { seg } : {}),
   }
 }
