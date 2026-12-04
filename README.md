@@ -8,7 +8,7 @@ the hits you hear. Hits are only placed while INPUT is on (the red record-dot bu
 No piano roll — each track is a circle that lights up when it sounds.
 
 Every track is a round panel with its name under it. The base is on a row of its own; the other tracks sit
-two to a row. A new track has a Rec button in the middle; once it has a sound the middle is the Play
+two to a row on a phone (a PC browser uses the whole window width, so more fit in a row). A new track has a Rec button in the middle; once it has a sound the middle is the Play
 button. Around it: Edit at 12 o'clock, Solo at 3, Erase at 6 and Mute at 9. Press and hold (or right-click)
 the circle, away from the buttons, for a menu with Delete Track. The Rec button is a red dot, and while a track is recording its whole circle turns red.
 

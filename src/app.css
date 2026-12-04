@@ -2,6 +2,7 @@
 :root {
   --bg: #111;
   --panel: #1c1c1c;
+  /* The color of every track's circle, the base's too. */
   --panel-base: #242424;
   /* The empty slot for the next track: the circle, and its + (both dimmer than a track). */
   --panel-next: rgb(255 255 255 / 0.025);
@@ -47,12 +48,20 @@
   --key-black: #262626;
   --key-black-text: #999;
   --wave-height: 140px;
+  /* The widest the screen gets. A phone (and a narrow window) never reaches it; a PC browser uses the whole window width. */
   --max-width: 560px;
 
   color-scheme: dark;
   font-family: -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif;
   color: var(--text);
   background: var(--bg);
+}
+
+/* A PC browser (a mouse, which can hover) uses the whole width of the window. The phone layout is unchanged. */
+@media (hover: hover) and (pointer: fine) {
+  :root {
+    --max-width: none;
+  }
 }
 
 * {

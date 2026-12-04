@@ -308,9 +308,7 @@
     width: 100%;
     aspect-ratio: 1;
     border-radius: 50%;
-    background: var(--panel);
-  }
-  .unit.base .dial {
+    /* The same color for the base and every track. */
     background: var(--panel-base);
   }
   /* The selected track glows around its edge. */

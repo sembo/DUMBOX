@@ -12,14 +12,19 @@
 
   let showSettings = $state(false)
 
-  // The stack, bottom up: the base alone in the first row, then the tracks two to a row, and the empty slot for the next track.
+  // The stack, bottom up: the base alone in the first row, then the tracks in rows, and the empty slot for the next track.
+  // A row holds as many track circles as fit across (two on a phone, more in a wide window), and is centered.
   type Cell = { track: Track | null }
+  let stackWidth = $state(0)
+  const trackSize = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--track-size')) || 200
+  const gap = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--gap')) || 8
+  const columns = $derived(Math.max(2, Math.floor((stackWidth - 2 * gap + gap) / (trackSize + gap))))
   const rows = $derived.by(() => {
     const base = studio.tracks.find((t) => t.id === BASE_ID)
     const cells: Cell[] = studio.tracks.filter((t) => t.id !== BASE_ID).map((track) => ({ track }))
     if (studio.hasBase) cells.push({ track: null })
     const out: Cell[][] = base ? [[{ track: base }]] : []
-    for (let i = 0; i < cells.length; i += 2) out.push(cells.slice(i, i + 2))
+    for (let i = 0; i < cells.length; i += columns) out.push(cells.slice(i, i + columns))
     return out
   })
 
@@ -204,9 +209,9 @@
     {/if}
 
     <!-- Tracks stack upward: the base sits at the bottom, new tracks pile on top. -->
-    <div class="stack">
+    <div class="stack" bind:clientWidth={stackWidth}>
       {#each rows as row, r (r)}
-        <div class="row" class:alone={r === 0}>
+        <div class="row" class:alone={r === 0} style:--columns={row.length}>
           {#each row as cell (cell.track?.id ?? 'add')}
             {#if cell.track}
               <TrackPanel track={cell.track} />
@@ -450,7 +455,7 @@
   .row {
     flex-shrink: 0;
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, var(--track-size)));
+    grid-template-columns: repeat(var(--columns), minmax(0, var(--track-size)));
     justify-content: center;
     align-items: start;
     gap: var(--gap);
