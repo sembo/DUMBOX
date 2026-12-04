@@ -220,25 +220,25 @@
     </button>
 
     {#if isBase}
-      <!-- Base: 3 longer scene, 5 solo, 7 mute, 9 shorter scene. The scene's length: + pastes a copy of the last pass after the end of the loop, - removes the last copy. -->
+      <!-- Base: 3 solo, 5 longer scene, 7 shorter scene, 9 mute. The scene's length: + pastes a copy of the last pass after the end of the loop, - removes the last copy. -->
       <button
         class="btn length"
-        style={at(90)}
+        style={at(150)}
         aria-label="Copy scene and append"
         disabled={!studio.hasBase || studio.recordingId !== null || studio.scene.repeats >= MAX_REPEATS}
         onclick={() => studio.extendScene()}
       >
         <Icon name="add" />
       </button>
-      <button class="btn latch" class:active={track.solo} style={at(150)} aria-label="Solo" onclick={() => studio.toggleSolo(track.id)}>
+      <button class="btn latch" class:active={track.solo} style={at(90)} aria-label="Solo" onclick={() => studio.toggleSolo(track.id)}>
         <Icon name="solo" />
       </button>
-      <button class="btn latch" class:active={track.mute} style={at(210)} aria-label="Mute" onclick={() => studio.toggleMute(track.id)}>
+      <button class="btn latch" class:active={track.mute} style={at(270)} aria-label="Mute" onclick={() => studio.toggleMute(track.id)}>
         <Icon name="mute" />
       </button>
       <button
         class="btn length"
-        style={at(270)}
+        style={at(210)}
         aria-label="Remove last copy"
         disabled={studio.scene.repeats <= 1 || studio.recordingId !== null}
         onclick={() => studio.shrinkScene()}

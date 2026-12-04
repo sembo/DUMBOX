@@ -27,7 +27,7 @@ does not change the other. Scenes cannot be switched while recording or editing.
 
 ### Longer scenes
 
-The − and + buttons on the left and right of the round BASE panel change how long the scene lasts. + pastes a copy
+The − and + buttons at the lower left and lower right of the round BASE panel (7 and 5 o'clock) change how long the scene lasts. + pastes a copy
 of the scene's last pass (the base and every track's hits) after the end of the loop, so the loop is
 twice as long; pressing it again copies the pass that is now last (passes 1 and 2 become 1, 2, 2, then
 1, 2, 2, 2). Each copy then has its own hits: they can be played, erased and re-recorded without changing the

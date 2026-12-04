@@ -485,8 +485,8 @@ class Studio {
     const key = noteName(note)
     const track = this.find(id)
     if (id === BASE_ID || !track?.sample) {
+      // No pop-up: it would come up on every key. The ⋯ menu's MIDI row shows it.
       this.midiLast = `${key}: select a track that has a sound (not BASE)`
-      if (!this.notice) this.showNotice('Select a track that has a sound to play it with the keyboard')
       return
     }
     this.midiLast = `${key} vel ${velocity} → ${track.name}`
