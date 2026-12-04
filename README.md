@@ -5,7 +5,12 @@ A layered drum sampler / sequencer for Mac and iPhone, built as a PWA.
 Record a base loop, then stack tracks on top of it. Hits are placed by ear: press Play
 on a track while the loop runs and the hit lands where you pressed. Hold Delete to erase
 the hits you hear. Hits are only placed while INPUT is on (the red record-dot button; it turns red while on); turn it off to practise.
-No piano roll — each track only has an LED that lights when it sounds.
+No piano roll — each track is a circle that lights up when it sounds.
+
+Every track is a round panel with its name under it. The base is on a row of its own; the other tracks sit
+two to a row. A new track has a Rec button in the middle; once it has a sound the middle is the Play
+button. Around it: Edit at 12 o'clock, Solo at 3, Erase at 6 and Mute at 9. Press and hold (or right-click)
+the circle, away from the buttons, for a menu with Delete Track. The Rec button is a red dot, and while a track is recording its whole circle turns red.
 
 The first screen has two choices. **NEW PROJECT** starts with an empty project. **OPEN PROJECT** asks
 for a `.dumbox` file and starts with it (if the dialog is cancelled or the file cannot be read, the
@@ -22,7 +27,7 @@ does not change the other. Scenes cannot be switched while recording or editing.
 
 ### Longer scenes
 
-The − and + buttons in the top right of the BASE track's panel change how long the scene lasts. + pastes a copy
+The − and + buttons on the left and right of the round BASE panel change how long the scene lasts. + pastes a copy
 of the scene's last pass (the base and every track's hits) after the end of the loop, so the loop is
 twice as long; pressing it again copies the pass that is now last (passes 1 and 2 become 1, 2, 2, then
 1, 2, 2, 2). Each copy then has its own hits: they can be played, erased and re-recorded without changing the
@@ -41,8 +46,8 @@ stopped the click keeps going at the same tempo. The on/off state is not saved i
 
 ## Loop position
 
-While the loop plays, a thin bar at the bottom of the BASE track shows where in the loop it is (a
-marker on a thin line). It is only a display, and it is delayed to match what you hear, like the LED. It follows the loop even when the base is muted.
+While the loop plays, a marker goes once round the rim of the round BASE panel, clockwise from 12 o'clock, to
+show where in the loop it is, and the whole circle lights up in the same color each time the loop comes round to its start (not while the base is muted). It is only a display, and it is delayed to match what you hear, like the LED. The marker follows the loop even when the base is muted.
 
 ## On-screen keyboard
 
@@ -69,7 +74,7 @@ sample at that pitch: middle C (note 60) plays it unchanged, other keys play it 
 the volume. Unless the track has a release (see below), the sample plays to its end whatever the key does. Notes you play are heard even if the track
 is muted (or another track is soloed); only the notes already placed on the loop stay silent. The Play
 button and Space work the same way. With INPUT on, the notes you play are
-placed on the loop with their pitch and velocity, like button presses; Delete erases them as usual.
+placed on the loop with their pitch and velocity, like button presses; Delete erases them as usual. While a track's editor is open the notes are only heard, never placed, so you can try a sound out freely.
 The base has no notes to play: select a track that has a sound (the menu's MIDI row shows the last key
 and where it went, so you can tell whether keys arrive).
 

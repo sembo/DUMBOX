@@ -3,7 +3,9 @@
   --bg: #111;
   --panel: #1c1c1c;
   --panel-base: #242424;
-  --panel-next: rgb(255 255 255 / 0.05);
+  /* The empty slot for the next track: the circle, and its + (both dimmer than a track). */
+  --panel-next: rgb(255 255 255 / 0.025);
+  --panel-next-icon: #4a4a4a;
   --text: #e8e8e8;
   --text-dim: #8a8a8a;
   --btn: #2c2c2c;
@@ -23,6 +25,8 @@
   --playhead: #3ee6ff;
   --envelope: #6ee7a8;
   --selected: #e8e8e8;
+  /* The glow around the selected track's circle (a box-shadow). */
+  --selected-glow: 0 0 10px 1px rgb(232 232 232 / 0.75);
   --backdrop: rgb(0 0 0 / 0.6);
 
   --gap: 8px;
@@ -30,7 +34,12 @@
   --btn-height: 52px;
   --panel-height: calc(var(--btn-height) + 38px);
   --led-size: 10px;
-  --seek-height: 6px;
+  /* The round BASE panel: its width (the circle's diameter), the label under it, and the size of the buttons on it. */
+  --dial-size: 276px;
+  --dial-label: 24px;
+  --dial-btn: 52px;
+  /* A track's round panel: the largest it gets (two sit in a row). */
+  --track-size: 200px;
   /* The on-screen piano keyboard: its height, and its colors. */
   --keyboard-height: 190px;
   --key-white: #d8d8d8;

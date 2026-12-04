@@ -491,7 +491,8 @@ class Studio {
     }
     this.midiLast = `${key} vel ${velocity} → ${track.name}`
     // Played live, so it is heard even when the track is muted (the notes already placed stay silent).
-    this.engine?.noteOn(id, note, velocity, true)
+    // While a track is being edited it is only heard: the editor is for trying the sound, so nothing is placed on the loop.
+    this.engine?.noteOn(id, note, velocity, true, this.editingId === null)
     this.midiHeld.set(note, id)
     this.pressed[id] = true
   }

@@ -134,8 +134,8 @@ export class AudioEngine {
   stop() {
     this.send({ type: 'stop' })
   }
-  noteOn(id: TrackId, note: number, velocity: number, live = false) {
-    this.send({ type: 'noteOn', id, note, velocity, live })
+  noteOn(id: TrackId, note: number, velocity: number, live = false, place = true) {
+    this.send({ type: 'noteOn', id, note, velocity, live, place })
   }
   /** A hit with no note of its own (a button): the sample at its own pitch, full volume. Played live, like a key. */
   trigger(id: TrackId) {

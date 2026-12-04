@@ -1,6 +1,7 @@
 <script lang="ts">
   import { keyDown, keyUp, releaseAll } from './app/keyboard'
-  import { studio } from './app/studio.svelte'
+  import { studio, type Track } from './app/studio.svelte'
+  import { BASE_ID } from './engine/types'
   import { doubleTap } from './ui/doubleTap'
   import ContextMenu from './ui/ContextMenu.svelte'
   import Editor from './ui/Editor.svelte'
@@ -10,6 +11,17 @@
   import TrackPanel from './ui/TrackPanel.svelte'
 
   let showSettings = $state(false)
+
+  // The stack, bottom up: the base alone in the first row, then the tracks two to a row, and the empty slot for the next track.
+  type Cell = { track: Track | null }
+  const rows = $derived.by(() => {
+    const base = studio.tracks.find((t) => t.id === BASE_ID)
+    const cells: Cell[] = studio.tracks.filter((t) => t.id !== BASE_ID).map((track) => ({ track }))
+    if (studio.hasBase) cells.push({ track: null })
+    const out: Cell[][] = base ? [[{ track: base }]] : []
+    for (let i = 0; i < cells.length; i += 2) out.push(cells.slice(i, i + 2))
+    return out
+  })
 
   /** 83 seconds as "1:23". */
   function clock(seconds: number): string {
@@ -193,15 +205,20 @@
 
     <!-- Tracks stack upward: the base sits at the bottom, new tracks pile on top. -->
     <div class="stack">
-      {#each studio.tracks as track (track.id)}
-        <TrackPanel {track} />
+      {#each rows as row, r (r)}
+        <div class="row" class:alone={r === 0}>
+          {#each row as cell (cell.track?.id ?? 'add')}
+            {#if cell.track}
+              <TrackPanel track={cell.track} />
+            {:else}
+              <!-- The space the next track will take. Appears once there is a base to build on. -->
+              <button class="next" aria-label="Add track" onclick={() => studio.addTrack()}>
+                <Icon name="add" />
+              </button>
+            {/if}
+          {/each}
+        </div>
       {/each}
-      <!-- The space the next track will take. Appears once there is a base to build on. -->
-      {#if studio.hasBase}
-        <button class="next" aria-label="Add track" onclick={() => studio.addTrack()}>
-          <Icon name="add" />
-        </button>
-      {/if}
     </div>
     <!-- Room for the on-screen keyboard, so it never covers the tracks. -->
     {#if studio.keyboardOpen}
@@ -420,6 +437,9 @@
     font-variant-numeric: tabular-nums;
   }
   .stack {
+    /* Room around the circles for the selected one's glow, which the scrolling box would cut off. The margin cancels the padding. */
+    margin: calc(var(--gap) * -1) calc(var(--gap) * -1) 0;
+    padding: var(--gap) var(--gap) 0;
     flex: 1;
     display: flex;
     flex-direction: column-reverse;
@@ -427,16 +447,28 @@
     gap: var(--gap);
     overflow-y: auto;
   }
-  .next {
+  .row {
     flex-shrink: 0;
-    height: calc(var(--panel-height) / 2);
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, var(--track-size)));
+    justify-content: center;
+    align-items: start;
+    gap: var(--gap);
+  }
+  /* The base has a row to itself. */
+  .row.alone {
+    grid-template-columns: 1fr;
+  }
+  .next {
+    width: 100%;
+    aspect-ratio: 1;
     display: flex;
     align-items: center;
     justify-content: center;
     background: var(--panel-next);
-    color: var(--text-dim);
+    color: var(--panel-next-icon);
     border: none;
-    border-radius: var(--radius);
+    border-radius: 50%;
     padding: 0;
   }
   .next:active {
