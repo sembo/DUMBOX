@@ -72,6 +72,15 @@ open, the computer keys also play it, laid out like a piano (the letters are pri
 starts at C4, middle C, the sample's own pitch. While the keyboard is open S and M play notes instead
 of Solo and Mute; every other key works as usual.
 
+## Microphone and output
+
+The ⋯ menu's INPUT row chooses the microphone and the OUTPUT row the speaker or headset. Plug in a USB-C headset on an
+iPhone and the system may send the microphone to it; pick the iPhone's own microphone here instead. The browser hides
+the device names until the microphone has been allowed once, so the INPUT row first shows SHOW MICROPHONES. DEFAULT
+leaves the choice to the system. The choice is remembered on this device, and a microphone that is no longer connected is
+replaced by the system's choice. It applies to the next recording. Safari and iPhone cannot choose an output from a page
+(the system does), so the OUTPUT row only says so there; Chrome can.
+
 ## MIDI keyboard
 
 In Chrome (and other Chromium browsers; not Safari or iPhone), press CONNECT in the ⋯ menu's MIDI

@@ -24,6 +24,8 @@ const RAW_AUDIO = {
   voiceIsolation: false,
 }
 
+type AudioContextWithSink = AudioContext & { setSinkId?: (id: string) => Promise<void> }
+
 export class AudioEngine {
   readonly sampleRate: number
   /** Extra latency compensation set by the player, in ms (touch input delay etc.). */
@@ -37,6 +39,8 @@ export class AudioEngine {
   inputName = ''
   /** Voice processing the browser left on during the latest recording, despite RAW_AUDIO. */
   inputProcessing: string[] = []
+  /** The microphone chosen by the player (a deviceId), or null for the system's choice. */
+  private inputId: string | null = null
 
   private constructor(
     private readonly ctx: AudioContext,
@@ -235,7 +239,7 @@ export class AudioEngine {
   async startRecording(): Promise<void> {
     if (this.stream) return
     setAudioSession('play-and-record')
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: RAW_AUDIO })
+    const stream = await this.openMic()
     this.stream = stream
     const track = stream.getAudioTracks()[0]
     this.inputName = track?.label || 'unknown input'
@@ -247,6 +251,38 @@ export class AudioEngine {
     this.recorder.port.postMessage('start')
     // A recording starts on beat 1.
     this.send({ type: 'metroSync' })
+  }
+
+  /** Open the chosen microphone, or the system's if none is chosen or the chosen one is gone (unplugged). */
+  private async openMic(): Promise<MediaStream> {
+    if (this.inputId) {
+      try {
+        return await navigator.mediaDevices.getUserMedia({ audio: { ...RAW_AUDIO, deviceId: { exact: this.inputId } } })
+      } catch (e) {
+        // Only a missing device falls back; a refused permission would be refused again.
+        if (!(e instanceof DOMException) || (e.name !== 'OverconstrainedError' && e.name !== 'NotFoundError')) throw e
+      }
+    }
+    return navigator.mediaDevices.getUserMedia({ audio: RAW_AUDIO })
+  }
+
+  /** Choose the microphone for the next recordings (null: the system's choice). */
+  setInputDevice(id: string | null) {
+    this.inputId = id
+  }
+
+  /** True if this browser can send the sound to a chosen output (Chrome; not Safari / iPhone). */
+  get canChooseOutput(): boolean {
+    return typeof (this.ctx as AudioContextWithSink).setSinkId === 'function'
+  }
+
+  /** Send the sound to this output (null: the system's choice). Throws if the device cannot be opened. */
+  async setOutputDevice(id: string | null): Promise<void> {
+    const ctx = this.ctx as AudioContextWithSink
+    if (!ctx.setSinkId) return
+    await ctx.setSinkId(id ?? '')
+    // Another output has another latency.
+    this.sendLatency()
   }
 
   async stopRecording(): Promise<Float32Array> {

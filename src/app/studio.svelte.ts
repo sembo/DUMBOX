@@ -1,6 +1,7 @@
 // App state and actions. Components read state from here and call its methods; only this file talks to the engine.
 
 import { AudioEngine } from '../engine/AudioEngine'
+import { allowDeviceNames, listAudioDevices, onDevicesChanged, saveDevice, savedDevice, type AudioDevice } from '../engine/devices'
 import { pitchRatio, renderedLength, renderSample } from '../engine/dsp/effects'
 import { bakeEnvelope, envelopeOf } from '../engine/dsp/envelope'
 import { mixLoop, type MixTrack } from '../engine/dsp/mixdown'
@@ -111,6 +112,15 @@ class Studio {
   midiDevices = $state<string[]>([])
   /** What the latest key did, shown in the menu so the player can see whether keys arrive and where they go. */
   midiLast = $state<string | null>(null)
+  /** The microphones and outputs the browser lists, and the chosen ones (null: the system's choice). */
+  inputDevices = $state<AudioDevice[]>([])
+  outputDevices = $state<AudioDevice[]>([])
+  inputId = $state<string | null>(savedDevice('input'))
+  outputId = $state<string | null>(savedDevice('output'))
+  /** False until the microphone has been allowed once: before that the browser gives no device names. */
+  devicesNamed = $state(false)
+  /** Whether the browser can send the sound to a chosen output (not Safari / iPhone). */
+  canChooseOutput = $state(false)
   /** A short confirmation ("Saved ..."), shown for a few seconds. */
   notice = $state<string | null>(null)
 
@@ -187,6 +197,11 @@ class Studio {
       const engine = await AudioEngine.create()
       engine.on((ev) => this.onEngineEvent(ev))
       this.engine = engine
+      this.canChooseOutput = engine.canChooseOutput
+      engine.setInputDevice(this.inputId)
+      onDevicesChanged(() => void this.refreshDevices())
+      void this.refreshDevices()
+      if (this.outputId) await this.chooseOutput(this.outputId, false)
       // Once MIDI has been allowed for this site, connect without asking again.
       if (this.midiState === 'off' && (await midiAllowed())) void this.connectMidi()
     } catch (e) {
@@ -1075,6 +1090,49 @@ class Studio {
   setLatencyOffset(ms: number) {
     this.latencyOffsetMs = ms
     if (this.engine) this.engine.latencyOffsetMs = ms
+  }
+
+  /** Read the list of inputs and outputs again (at start, and when something is plugged in or out). */
+  async refreshDevices() {
+    try {
+      const found = await listAudioDevices()
+      this.inputDevices = found.inputs
+      this.outputDevices = found.outputs
+      this.devicesNamed = found.named
+    } catch {
+      // No list: the choices stay as they are.
+    }
+  }
+
+  /** Show the device names: the browser hides them until the microphone has been allowed once. */
+  async allowDevices() {
+    try {
+      await allowDeviceNames()
+    } catch (e) {
+      this.error = `Microphone unavailable: ${String(e)}`
+    }
+    await this.refreshDevices()
+  }
+
+  /** Record from this microphone (null: the system's choice). Takes effect at the next recording. */
+  chooseInput(id: string | null) {
+    this.inputId = id
+    saveDevice('input', id)
+    this.engine?.setInputDevice(id)
+  }
+
+  /** Play through this output (null: the system's choice). */
+  async chooseOutput(id: string | null, remember = true) {
+    try {
+      await this.engine?.setOutputDevice(id)
+      this.outputId = id
+      if (remember) saveDevice('output', id)
+    } catch (e) {
+      // The saved device is gone or refused: go back to the system's choice.
+      this.outputId = null
+      saveDevice('output', null)
+      this.error = `Output unavailable: ${String(e)}`
+    }
   }
 
   // --- Engine sync -------------------------------------------------------

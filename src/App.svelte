@@ -114,6 +114,43 @@
           <span class="value">{studio.latencyOffsetMs} ms</span>
         </label>
         <div class="midi">
+          <span>INPUT</span>
+          {#if !studio.devicesNamed}
+            <button class="btn" onclick={() => studio.allowDevices()}>SHOW MICROPHONES</button>
+          {:else}
+            <select
+              value={studio.inputId ?? ''}
+              aria-label="Microphone"
+              onchange={(e) => studio.chooseInput(e.currentTarget.value || null)}
+            >
+              <option value="">DEFAULT</option>
+              {#each studio.inputDevices as d (d.id)}
+                <option value={d.id}>{d.label}</option>
+              {/each}
+              {#if studio.inputId && !studio.inputDevices.some((d) => d.id === studio.inputId)}
+                <option value={studio.inputId}>(NOT CONNECTED)</option>
+              {/if}
+            </select>
+          {/if}
+        </div>
+        <div class="midi">
+          <span>OUTPUT</span>
+          {#if !studio.canChooseOutput}
+            <span class="status">CHOSEN BY THE SYSTEM IN THIS BROWSER</span>
+          {:else}
+            <select
+              value={studio.outputId ?? ''}
+              aria-label="Output"
+              onchange={(e) => studio.chooseOutput(e.currentTarget.value || null)}
+            >
+              <option value="">DEFAULT</option>
+              {#each studio.outputDevices as d (d.id)}
+                <option value={d.id}>{d.label}</option>
+              {/each}
+            </select>
+          {/if}
+        </div>
+        <div class="midi">
           <span>MIDI</span>
           {#if studio.midiState === 'ready'}
             <span class="status">{studio.midiDevices.length ? studio.midiDevices.join(', ') : 'NO KEYBOARD FOUND'}</span>
@@ -405,6 +442,17 @@
     font-size: 11px;
     letter-spacing: 0.16em;
     color: var(--text);
+  }
+  .midi select {
+    min-width: 0;
+    height: 36px;
+    padding: 0 8px;
+    font-size: 11px;
+    letter-spacing: 0.06em;
+    color: var(--text);
+    background: transparent;
+    border: 1px solid var(--outline);
+    border-radius: var(--radius);
   }
   .midi .status {
     overflow: hidden;
