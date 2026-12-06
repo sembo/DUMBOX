@@ -2,6 +2,7 @@
 
 import sequencerUrl from './worklets/sequencer.worklet.ts?worker&url'
 import recorderUrl from './worklets/recorder.worklet.ts?worker&url'
+import { listAudioDevices, type AudioDevices } from './devices'
 import { DEFAULT_VELOCITY, ROOT_NOTE, type EngineCommand, type EngineEvent, type Hit, type SceneId, type TrackId } from './types'
 
 type Listener = (ev: EngineEvent) => void
@@ -264,6 +265,27 @@ export class AudioEngine {
       }
     }
     return navigator.mediaDevices.getUserMedia({ audio: RAW_AUDIO })
+  }
+
+  /**
+   * Ask for the microphone once, only so that the browser shows the device names, and list the devices while it is open
+   * (Safari may hide the names again once it is closed). Nothing is recorded.
+   */
+  async showDeviceNames(): Promise<AudioDevices> {
+    if (this.stream) return listAudioDevices()
+    // Capture is refused while the session is playback-only.
+    setAudioSession('play-and-record')
+    try {
+      const probe = await navigator.mediaDevices.getUserMedia({ audio: true })
+      try {
+        return await listAudioDevices()
+      } finally {
+        for (const track of probe.getTracks()) track.stop()
+      }
+    } finally {
+      setAudioSession('playback')
+      this.sendLatency()
+    }
   }
 
   /** Choose the microphone for the next recordings (null: the system's choice). */

@@ -27,12 +27,6 @@ export async function listAudioDevices(): Promise<AudioDevices> {
   }
 }
 
-/** Ask for the microphone once, only to make the browser show the device names; nothing is recorded. */
-export async function allowDeviceNames(): Promise<void> {
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
-  for (const track of stream.getTracks()) track.stop()
-}
-
 export function onDevicesChanged(listener: () => void): void {
   navigator.mediaDevices?.addEventListener?.('devicechange', listener)
 }

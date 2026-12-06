@@ -1,7 +1,7 @@
 // App state and actions. Components read state from here and call its methods; only this file talks to the engine.
 
 import { AudioEngine } from '../engine/AudioEngine'
-import { allowDeviceNames, listAudioDevices, onDevicesChanged, saveDevice, savedDevice, type AudioDevice } from '../engine/devices'
+import { listAudioDevices, onDevicesChanged, saveDevice, savedDevice, type AudioDevice, type AudioDevices } from '../engine/devices'
 import { pitchRatio, renderedLength, renderSample } from '../engine/dsp/effects'
 import { bakeEnvelope, envelopeOf } from '../engine/dsp/envelope'
 import { mixLoop, type MixTrack } from '../engine/dsp/mixdown'
@@ -1096,22 +1096,27 @@ class Studio {
   async refreshDevices() {
     try {
       const found = await listAudioDevices()
-      this.inputDevices = found.inputs
-      this.outputDevices = found.outputs
-      this.devicesNamed = found.named
+      // Once the names have been shown, a list without them (Safari hides them while no microphone is open) is not newer news.
+      if (found.named || !this.devicesNamed) this.applyDevices(found)
     } catch {
       // No list: the choices stay as they are.
     }
   }
 
+  private applyDevices(found: AudioDevices) {
+    this.inputDevices = found.inputs
+    this.outputDevices = found.outputs
+    this.devicesNamed = found.named
+  }
+
   /** Show the device names: the browser hides them until the microphone has been allowed once. */
   async allowDevices() {
     try {
-      await allowDeviceNames()
+      const found = await this.engine?.showDeviceNames()
+      if (found) this.applyDevices(found)
     } catch (e) {
       this.error = `Microphone unavailable: ${String(e)}`
     }
-    await this.refreshDevices()
   }
 
   /** Record from this microphone (null: the system's choice). Takes effect at the next recording. */
