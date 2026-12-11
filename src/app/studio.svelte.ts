@@ -8,7 +8,8 @@ import { mixLoop, type MixTrack } from '../engine/dsp/mixdown'
 import { generateSound, SOUNDS, type SoundKind } from '../engine/dsp/generate'
 import { encodeMidi } from '../midi/export'
 import { midiAllowed, midiSupported, startMidi } from '../midi/midi'
-import { MIDI_FILE, WAV_FILE, ZIP_FILE, pickFile, saveFile } from '../project/files'
+import { makeIcon, IMAGE_ACCEPT, IMAGE_FILE_ACCEPT, type TrackIcon } from '../project/icon'
+import { AUDIO_ACCEPT, MIDI_FILE, WAV_FILE, ZIP_FILE, pickFile, saveFile } from '../project/files'
 import { decodeProject, encodeProject, type Project } from '../project/project'
 import { encodeWavPcm24 } from '../project/wav'
 import { writeZip } from '../project/zip'
@@ -39,7 +40,12 @@ export interface Track {
   hits: Hit[]
   mute: boolean
   solo: boolean
+  /** A picture shown behind the track's circle. */
+  icon: TrackIcon | null
 }
+
+/** Where a track's picture comes from. A phone's photo picker offers all three; a computer shows its file dialog. */
+export type IconSource = 'camera' | 'library' | 'file'
 
 /** One screen of tracks. The first track is always the base. */
 export interface Scene {
@@ -645,6 +651,30 @@ class Studio {
     this.showNotice(`Inserted ${SOUNDS.find((s) => s.kind === kind)?.label ?? kind} in ${t.name}`)
   }
 
+  /** Ask for a picture and put it behind a track's circle. Call straight from a click. */
+  async chooseIcon(id: TrackId, source: IconSource) {
+    const sc = this.scene
+    const file =
+      source === 'camera'
+        ? await pickFile(IMAGE_ACCEPT, 'environment')
+        : await pickFile(source === 'file' ? IMAGE_FILE_ACCEPT : IMAGE_ACCEPT)
+    if (!file) return
+    try {
+      const icon = await makeIcon(file)
+      const t = sc.tracks.find((x) => x.id === id)
+      if (!t) return
+      t.icon = icon
+      this.showNotice(`Set the icon of ${t.name}`)
+    } catch {
+      this.error = `Could not read ${file.name} as a picture`
+    }
+  }
+
+  clearIcon(id: TrackId) {
+    const t = this.find(id)
+    if (t?.icon) t.icon = null
+  }
+
   /** Make a recording or a file the sound of a track. */
   private assignSample(sc: Scene, t: Track, raw: Float32Array) {
     t.sample = {
@@ -674,6 +704,7 @@ class Studio {
           name: t.name,
           mute: t.mute,
           solo: t.solo,
+          icon: t.icon,
           hits: t.hits.map((h) => ({ ...h })),
           sample: t.sample && {
             raw: t.sample.raw,
@@ -967,29 +998,51 @@ class Studio {
       return
     }
     for (const file of files) {
-      try {
-        const raw = await engine.decodeFile(file)
-        if (raw.length > MAX_IMPORT_SEC * engine.sampleRate) {
-          this.error = `${file.name} is longer than ${MAX_IMPORT_SEC} s`
-          continue
-        }
-        if (raw.length < MIN_RECORDING_SEC * engine.sampleRate) {
-          this.error = `${file.name} is empty`
-          continue
-        }
-        const sc = this.scene
-        if (!this.hasBase) {
-          this.assignSample(sc, this.base, raw)
-        } else {
-          this.addTrack()
-          const t = this.tracks[this.tracks.length - 1]
-          t.name = trackNameFor(file.name, t.name)
-          this.assignSample(sc, t, raw)
-        }
-      } catch {
-        this.error = `Could not read ${file.name}`
+      const raw = await this.readAudio(file)
+      if (!raw) continue
+      const sc = this.scene
+      if (!this.hasBase) {
+        this.assignSample(sc, this.base, raw)
+      } else {
+        this.addTrack()
+        const t = this.tracks[this.tracks.length - 1]
+        t.name = trackNameFor(file.name, t.name)
+        this.assignSample(sc, t, raw)
       }
     }
+  }
+
+  /** Decode an audio file for use as a sample. Reports the problem and returns null if it cannot be used. */
+  private async readAudio(file: File): Promise<Float32Array | null> {
+    const engine = this.engine
+    if (!engine) return null
+    try {
+      const raw = await engine.decodeFile(file)
+      if (raw.length > MAX_IMPORT_SEC * engine.sampleRate) {
+        this.error = `${file.name} is longer than ${MAX_IMPORT_SEC} s`
+        return null
+      }
+      if (raw.length < MIN_RECORDING_SEC * engine.sampleRate) {
+        this.error = `${file.name} is empty`
+        return null
+      }
+      return raw
+    } catch {
+      this.error = `Could not read ${file.name}`
+      return null
+    }
+  }
+
+  /** Ask for an audio file and make it the sound of a track (the Rec menu's Import sample). Call straight from a click. */
+  async importSample(id: TrackId) {
+    if (!this.engine || this.recordingId) return
+    const file = await pickFile(AUDIO_ACCEPT)
+    if (!file) return
+    const raw = await this.readAudio(file)
+    const t = this.find(id)
+    if (!raw || !t || this.recordingId) return
+    this.assignSample(this.scene, t, raw)
+    this.showNotice(`Imported ${file.name} in ${t.name}`)
   }
 
   // --- Editing -----------------------------------------------------------
@@ -1028,6 +1081,52 @@ class Studio {
     t.sample.trimStart = trimStart
     t.sample.trimEnd = trimEnd
     this.schedulePush(sc, id)
+  }
+
+  /** Whether the trim points cut anything off the recording (what the Trim button works on). */
+  isTrimmed(id: TrackId): boolean {
+    const s = this.find(id)?.sample
+    return !!s && (s.trimStart > 0 || s.trimEnd < s.raw.length)
+  }
+
+  /**
+   * Throw away what lies outside the trim points, so the recording becomes just the part between them.
+   * The sound stays exactly as it is heard; only the unused ends are gone (and with them the room to widen the trim).
+   */
+  trimToSelection(id: TrackId) {
+    const t = this.find(id)
+    const s = t?.sample
+    if (!t || !s || !this.isTrimmed(id) || this.recordingId) return
+    const start = Math.max(0, Math.min(s.trimStart, s.raw.length))
+    const end = Math.max(start + 1, Math.min(s.trimEnd, s.raw.length))
+    if (id === BASE_ID) {
+      // The hits of every track are placed in the base's raw frames: move them with it, and drop those that were
+      // outside the loop, as they could never play again.
+      for (const other of this.tracks) {
+        other.hits = other.hits
+          .filter((h) => h.at >= start && h.at < end)
+          .map((h) => ({ ...h, at: h.at - start }))
+      }
+    }
+    s.raw = s.raw.slice(start, end)
+    s.trimStart = 0
+    s.trimEnd = s.raw.length
+    this.pushSample(this.scene, t)
+    this.showNotice(`Trimmed ${t.name}`)
+  }
+
+  /** One sound as a WAV file with all its edits applied (trim, reverse, pitch, effects and envelope). */
+  async exportSample(id: TrackId) {
+    const t = this.find(id)
+    if (!t?.sample) return
+    const name = `${t.name.replace(/[\\/:*?"<>|]/g, '_') || 'sample'}.wav`
+    try {
+      const bytes = encodeWavPcm24(this.renderForExport(t.sample, id === BASE_ID), t.sample.sampleRate)
+      const saved = await saveFile(bytes, name, WAV_FILE)
+      if (saved) this.showNotice(`Exported ${saved}`)
+    } catch (e) {
+      this.error = `Could not export: ${e instanceof Error ? e.message : e}`
+    }
   }
 
   setReverse(id: TrackId, reverse: boolean) {
@@ -1188,7 +1287,7 @@ function recordingProblem(raw: Float32Array, sampleRate: number): string | null 
 }
 
 function newTrack(id: TrackId, name: string): Track {
-  return { id, name, sample: null, hits: [], mute: false, solo: false }
+  return { id, name, sample: null, hits: [], mute: false, solo: false, icon: null }
 }
 
 const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']

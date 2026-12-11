@@ -121,8 +121,8 @@ decay applied; the release is left out, because it depends on when a note ends.
 
 The ⋯ menu has PROJECT: SAVE and OPEN (also Cmd/Ctrl+S and Cmd/Ctrl+O). A project is one `.dumbox`
 file: a ZIP with `project.json` (scenes, tracks, names, hits, trim and effect settings, Mute/Solo)
-and one WAV per recording (32-bit float, mono). A recording shared by duplicated scenes is stored
-once. Opening replaces the current project after a confirmation, and starts stopped with INPUT off.
+and one WAV per recording (32-bit float, mono), plus one JPEG or PNG for each track picture (Set Icon…).
+A recording or picture shared by duplicated scenes is stored once. Opening replaces the current project after a confirmation, and starts stopped with INPUT off.
 You can also drop a `.dumbox` file on the window. Files saved earlier as `.drumbox` still open. On a phone, SAVE opens the share sheet.
 Projects saved at another sample rate are converted when opened.
 
@@ -159,6 +159,17 @@ the editor's preview, with Mute and Solo as they are. The metronome and the micr
 
 Double-click (or double-tap) a slider to put it back to its default value.
 
+## Editor buttons: Reverse, Export, Trim
+
+Under the waveform in a track's editor, three buttons sit side by side:
+
+- **REVERSE** plays the sound backwards (lit while on).
+- **EXPORT** saves this one sound as a 24-bit WAV file named after the track, with everything applied
+  (trim, reverse, pitch, effects and the envelope's attack and decay).
+- **TRIM** cuts the recording down to the part between the start and end handles and throws the rest
+  away. The sound does not change, but the cut-off ends cannot be brought back. It is greyed out while
+  nothing is cut off. In the base, the hits move with the loop and any that sat outside it are erased.
+
 ## Erasing everything, and generated sounds
 
 - **Delete All**: double-click (double-tap) a track's erase button to erase every hit of that track, in
@@ -169,6 +180,16 @@ Double-click (or double-tap) a slider to put it back to its default value.
   replaces the track's sound like a new recording does, hits stay, and trim, pitch and the effects
   work on it as usual. On a phone, which has no right button, long-press Rec for the same menu. The Rec button in a track's editor has the same menu, so a track that already has a sound can be given a generated one too.
   Esc or a click elsewhere closes a menu.
+- **Import sample**: the same menu ends with Import sample…, which opens a file dialog and makes the
+  chosen audio file (WAV, MP3, M4A, OGG, FLAC… whatever the browser can decode; at most 60 seconds,
+  several channels are mixed to mono) the sound of that track, like a new recording. Dropping a file on
+  the window still adds it as a new track instead.
+- **Set Icon…**: puts a picture behind a track's circle. The next menu offers Take Photo (the camera on a
+  phone or tablet), Photo Library and Choose File. The picture is cut to a centered square and shrunk
+  to at most 512 px, and shown dimmed so the buttons stay readable (the circle is still red while
+  recording). It is saved in the project file (an `icons/` folder inside the ZIP) and comes back when the
+  project is opened. Once a circle has a picture the menu also offers Remove Icon. Like the name, the
+  picture belongs to the track in its scene; a duplicated scene starts with the same pictures.
 
 ## Audio files
 
