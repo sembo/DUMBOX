@@ -34,8 +34,6 @@
   --radius: 10px;
   --btn-height: 52px;
   --scene-height: 36px;
-  /* The toolbar and the scene buttons are at the bottom; messages sit just above them. */
-  --bars-height: calc(var(--btn-height) + var(--scene-height) + var(--gap) * 4);
   --panel-height: calc(var(--btn-height) + 38px);
   --led-size: 10px;
   /* The round BASE panel: its width (the circle's diameter), the label under it, and the size of the buttons on it. */

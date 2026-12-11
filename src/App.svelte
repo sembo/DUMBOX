@@ -284,11 +284,11 @@
 {/if}
 
 {#if studio.notice}
-  <div class="notice" class:above-keyboard={studio.keyboardOpen}>{studio.notice}</div>
+  <div class="notice">{studio.notice}</div>
 {/if}
 
 {#if studio.error}
-  <button class="error" class:above-keyboard={studio.keyboardOpen} onclick={() => (studio.error = null)}>{studio.error}</button>
+  <button class="error" onclick={() => (studio.error = null)}>{studio.error}</button>
 {/if}
 
 <style>
@@ -556,7 +556,8 @@
     position: fixed;
     left: var(--gap);
     right: var(--gap);
-    bottom: calc(var(--bars-height) + env(safe-area-inset-bottom));
+    /* At the top of the window, under its title bar (and under the status bar of a phone). */
+    top: calc(env(safe-area-inset-top) + var(--gap));
     padding: 12px;
     background: var(--btn-active);
     color: var(--text);
@@ -566,15 +567,11 @@
     z-index: 20;
     pointer-events: none;
   }
-  .notice.above-keyboard,
-  .error.above-keyboard {
-    bottom: calc(var(--keyboard-height) + var(--bars-height));
-  }
   .error {
     position: fixed;
     left: var(--gap);
     right: var(--gap);
-    bottom: calc(var(--bars-height) + env(safe-area-inset-bottom));
+    top: calc(env(safe-area-inset-top) + var(--gap));
     padding: 12px;
     background: var(--rec);
     color: #fff;
