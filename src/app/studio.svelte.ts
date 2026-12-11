@@ -86,6 +86,10 @@ class Studio {
   entered = $state(false)
   /** A project file the app was launched with (double-clicked in Finder). Waits on the first screen for a tap. */
   launchFile = $state<File | null>(null)
+  /** The settings panel (the ⋯ button) is open. */
+  settingsOpen = $state(false)
+  /** File name (no folders) of the project opened or saved last, shown as the window's title. Null for a new one. */
+  projectName = $state<string | null>(null)
   scenes = $state<Scene[]>([newScene(INITIAL_SCENE)])
   /** The scene being played and edited. */
   sceneId = $state<SceneId>(INITIAL_SCENE)
@@ -699,7 +703,10 @@ class Studio {
     const name = `DUMBOX ${this.stamp()}.dumbox`
     try {
       const saved = await saveFile(encodeProject(this.exportProject()), name)
-      if (saved) this.showNotice(`Saved ${saved}`)
+      if (saved) {
+        this.projectName = saved
+        this.showNotice(`Saved ${saved}`)
+      }
     } catch (e) {
       this.error = `Could not save: ${e instanceof Error ? e.message : e}`
     }
@@ -870,6 +877,8 @@ class Studio {
     }
     if (!this.isEmpty && !confirm(`Replace the current project with ${file.name}?`)) return false
     this.applyProject(project)
+    this.projectName = file.name
+    this.settingsOpen = false
     this.showNotice(`Opened ${file.name}`)
     return true
   }

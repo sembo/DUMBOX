@@ -10,7 +10,10 @@
   import Led from './ui/Led.svelte'
   import TrackPanel from './ui/TrackPanel.svelte'
 
-  let showSettings = $state(false)
+  // The window's title: the name of the project file opened or saved last.
+  $effect(() => {
+    document.title = studio.projectName ?? 'DUMBOX'
+  })
 
   // The stack, bottom up: the base alone in the first row, then the tracks in rows, and the empty slot for the next track.
   // A row holds as many track circles as fit across (two on a phone, more in a wide window), and is centered.
@@ -98,7 +101,7 @@
         </div>
       {/each}
     </div>
-    {#if showSettings}
+    {#if studio.settingsOpen}
       <div class="settings">
         <label>
           <span>LATENCY</span>
@@ -258,7 +261,7 @@
       >
         <Icon name="keyboard" size={20} />
       </button>
-      <button class="btn icon" class:active={showSettings} aria-label="Settings" onclick={() => (showSettings = !showSettings)}>
+      <button class="btn icon" class:active={studio.settingsOpen} aria-label="Settings" onclick={() => (studio.settingsOpen = !studio.settingsOpen)}>
         <Icon name="more" />
       </button>
     </div>
