@@ -100,15 +100,23 @@
     </div>
 
     <div class="fx">
-      <div class="row">
-        <span>REVERSE</span>
+      <div class="tools">
         <button
           class="btn toggle"
           class:on={sample.fx.reverse}
           aria-pressed={sample.fx.reverse}
           onclick={() => studio.setReverse(track.id, !sample.fx.reverse)}
         >
-          {sample.fx.reverse ? 'ON' : 'OFF'}
+          REVERSE
+        </button>
+        <button class="btn toggle" onclick={() => studio.exportSample(track.id)}>EXPORT</button>
+        <button
+          class="btn toggle"
+          disabled={!studio.isTrimmed(track.id) || recording}
+          title="Cut the recording down to the part between the start and end points"
+          onclick={() => studio.trimToSelection(track.id)}
+        >
+          TRIM
         </button>
       </div>
       {#each FX as f (f.key)}
@@ -200,8 +208,11 @@
     flex-direction: column;
     gap: 6px;
   }
-  label,
-  .row {
+  .tools {
+    display: flex;
+    gap: var(--gap);
+  }
+  label {
     display: grid;
     grid-template-columns: 56px 1fr 56px;
     gap: var(--gap);
@@ -211,8 +222,7 @@
     color: var(--text-dim);
   }
   .toggle {
-    justify-self: start;
-    width: 72px;
+    flex: 1;
     height: 32px;
     font-size: 11px;
     letter-spacing: 0.12em;

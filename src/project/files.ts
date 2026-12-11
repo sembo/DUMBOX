@@ -70,14 +70,23 @@ export async function saveFile(bytes: Uint8Array, name: string, kind: FileKind =
   return name
 }
 
-/** Ask for a project file. Must be called straight from a click or key press. Resolves to null if cancelled. */
-export function pickFile(): Promise<File | null> {
+/** What the file dialog offers when asked for a sample. */
+export const AUDIO_ACCEPT = 'audio/*,.wav,.mp3,.m4a,.aac,.ogg,.flac,.aif,.aiff'
+
+/**
+ * Ask for a file: a project file, or with `accept` another kind. Must be called straight from a click or key press.
+ * Resolves to null if cancelled.
+ */
+export function pickFile(accept?: string, capture?: 'environment' | 'user'): Promise<File | null> {
   return new Promise((resolve) => {
     const input = document.createElement('input')
     input.type = 'file'
     input.hidden = true
     // Phones grey out files whose extension they do not know, so do not filter there.
-    if (!isTouchDevice()) input.accept = '.dumbox,.drumbox'
+    if (accept) input.accept = accept
+    // A phone or tablet goes straight to the camera; a computer ignores this and shows the file dialog.
+    if (capture) input.capture = capture
+    else if (!isTouchDevice()) input.accept = '.dumbox,.drumbox'
     const done = (file: File | null) => {
       input.remove()
       resolve(file)

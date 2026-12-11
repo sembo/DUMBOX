@@ -1,8 +1,9 @@
-// The project file: one ZIP holding project.json (structure, names, hits, edits) and one WAV per recording.
+// The project file: one ZIP holding project.json (structure, names, hits, edits) and one WAV per recording (and one picture per track circle that has one).
 // Platform neutral on purpose, so a native version can read and write the same files.
 // Hit positions are frames of the base's raw recording (not of the trimmed loop), at the recording's own sample rate.
 
 import { BASE_ID, DEFAULT_FX, DEFAULT_VELOCITY, MAX_REPEATS, ROOT_NOTE, type FxParams, type Hit } from '../engine/types'
+import type { TrackIcon } from './icon'
 import { decodeWav, encodeWav } from './wav'
 import { readZip, writeZip, type ZipEntry } from './zip'
 
@@ -21,6 +22,8 @@ export interface ProjectTrack {
   solo: boolean
   hits: Hit[]
   sample: ProjectSample | null
+  /** The picture on the track's circle, if the player chose one. */
+  icon: TrackIcon | null
 }
 
 export interface ProjectScene {
@@ -59,6 +62,18 @@ export function encodeProject(project: Project): Uint8Array {
     return file
   }
 
+  // Pictures likewise: a duplicated scene keeps pointing at the same one.
+  const iconFileOf = new Map<Uint8Array, string>()
+  const storeIcon = (icon: TrackIcon): string => {
+    let file = iconFileOf.get(icon.bytes)
+    if (!file) {
+      file = `icons/${String(iconFileOf.size + 1).padStart(3, '0')}.${icon.mime === 'image/png' ? 'png' : 'jpg'}`
+      iconFileOf.set(icon.bytes, file)
+      audio.push({ name: file, data: icon.bytes })
+    }
+    return file
+  }
+
   const doc = {
     format: FORMAT,
     version: VERSION,
@@ -79,6 +94,7 @@ export function encodeProject(project: Project): Uint8Array {
           trimEnd: t.sample.trimEnd,
           fx: { ...t.sample.fx },
         },
+        ...(t.icon ? { icon: storeIcon(t.icon) } : {}),
       })),
     })),
   }
@@ -113,6 +129,18 @@ function readFx(v: unknown): FxParams {
     if (typeof value === typeof fallback && (typeof value !== 'number' || Number.isFinite(value))) fx[key] = value as number | boolean
   }
   return fx as unknown as FxParams
+}
+
+/** A track's picture from a file. A missing or unreadable one only costs the picture, not the project. */
+function readIcon(v: unknown, files: Map<string, Uint8Array>, known: Map<string, TrackIcon>): TrackIcon | null {
+  if (typeof v !== 'string') return null
+  const have = known.get(v)
+  if (have) return have
+  const bytes = files.get(v)
+  if (!bytes || bytes.length === 0) return null
+  const icon: TrackIcon = { bytes, mime: /\.png$/i.test(v) ? 'image/png' : 'image/jpeg' }
+  known.set(v, icon)
+  return icon
 }
 
 /** A hit from a file. Version 1 files hold just the position, as a number. */
@@ -160,6 +188,7 @@ export async function decodeProject(bytes: Uint8Array): Promise<Project> {
     return r
   }
 
+  const icons = new Map<string, TrackIcon>()
   const scenes: ProjectScene[] = list(doc.scenes, 'scenes').map((rawScene) => {
     const sc = obj(rawScene, 'scene')
     const tracks: ProjectTrack[] = list(sc.tracks, 'tracks').map((rawTrack) => {
@@ -179,6 +208,7 @@ export async function decodeProject(bytes: Uint8Array): Promise<Project> {
         solo: t.solo === true,
         hits: list(t.hits ?? [], 'hits').map(readHit),
         sample,
+        icon: readIcon(t.icon, files, icons),
       }
     })
     if (tracks[0]?.id !== BASE_ID) fail('a scene does not start with the base')

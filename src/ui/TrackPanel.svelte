@@ -2,6 +2,7 @@
   import { menu } from '../app/menu.svelte'
   import { studio, type Track } from '../app/studio.svelte'
   import { BASE_ID, MAX_REPEATS } from '../engine/types'
+  import { iconUrl } from '../project/icon'
   import { doubleTap } from './doubleTap'
   import Icon from './Icon.svelte'
   import { LONG_PRESS_MS, recPress } from './recPress'
@@ -122,6 +123,8 @@
     class="dial"
     class:small={!isBase}
     class:recording
+    class:has-icon={track.icon !== null}
+    style:--icon={track.icon ? `url("${iconUrl(track.icon)}")` : null}
     oncontextmenu={isBase ? undefined : dialContext}
     onpointerdown={dialDown}
     onpointermove={dialMove}
@@ -274,6 +277,13 @@
     border-radius: 50%;
     /* The same color for the base and every track. */
     background: var(--panel-base);
+  }
+  /* A picture the player chose: filling the circle, dimmed so the white buttons stay readable. */
+  .dial.has-icon {
+    background:
+      linear-gradient(rgb(0 0 0 / 0.4), rgb(0 0 0 / 0.4)),
+      var(--icon) center / cover no-repeat,
+      var(--panel-base);
   }
   /* The selected track glows around its edge. */
   .unit.selected .dial {

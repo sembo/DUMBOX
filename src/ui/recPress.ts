@@ -1,5 +1,5 @@
 // What a Rec button does besides recording: a right-click (or a long press with a finger) opens a menu that fills
-// the track with a generated sound instead. Shared by the Rec button on a track's circle and the one in the editor.
+// the track with a generated sound or an audio file instead, or sets the picture on the circle. Shared by the Rec button on a track's circle and the one in the editor.
 
 import { menu } from '../app/menu.svelte'
 import { studio } from '../app/studio.svelte'
@@ -17,11 +17,21 @@ export function recPress(id: () => TrackId) {
 
   function open(x: number, y: number) {
     if (studio.recordingId !== null) return
-    menu.show(
-      x,
-      y,
-      SOUNDS.map((s) => ({ label: `Insert ${s.label}`, action: () => studio.insertSound(id(), s.kind) })),
-    )
+    menu.show(x, y, [
+      ...SOUNDS.map((s) => ({ label: `Insert ${s.label}`, action: () => studio.insertSound(id(), s.kind) })),
+      { label: 'Import sample…', action: () => void studio.importSample(id()) },
+      { label: 'Set Icon…', action: () => iconMenu(x, y) },
+      ...(studio.tracks.find((t) => t.id === id())?.icon ? [{ label: 'Remove Icon', action: () => studio.clearIcon(id()) }] : []),
+    ])
+  }
+
+  /** Where the picture comes from. Opens in the same place, as the next step of "Set Icon…". */
+  function iconMenu(x: number, y: number) {
+    menu.show(x, y, [
+      { label: 'Take Photo', action: () => void studio.chooseIcon(id(), 'camera') },
+      { label: 'Photo Library', action: () => void studio.chooseIcon(id(), 'library') },
+      { label: 'Choose File', action: () => void studio.chooseIcon(id(), 'file') },
+    ])
   }
 
   return {
