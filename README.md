@@ -126,6 +126,20 @@ A recording or picture shared by duplicated scenes is stored once. Opening repla
 You can also drop a `.dumbox` file on the window. Files saved earlier as `.drumbox` still open. On a phone, SAVE opens the share sheet.
 Projects saved at another sample rate are converted when opened.
 
+### Sharing through Google Drive
+
+The app has no accounts or cloud of its own. To keep projects and samples in Google Drive and use them on
+both a Mac and an iPhone, use the Drive that the system already offers:
+
+- **Mac**: install Google Drive for desktop. Drive then shows up as a folder, so SAVE (in Chrome, a real
+  Save dialog), OPEN, EXPORT and Import sample can use a folder inside it. In Safari, SAVE puts the file in
+  Downloads: move it into Drive from there.
+- **iPhone / iPad**: install the Google Drive app and switch Drive on in the Files app (Browse, ⋯, Edit).
+  SAVE and EXPORT open the share sheet: choose Save to Files, then Drive. OPEN and Import sample open the
+  Files browser, where Drive is listed.
+- Both devices see the same files once Drive has synced them. Several people can share a Drive folder the
+  same way.
+
 ## Export to another sequencer
 
 The ⋯ menu's EXPORT row has MIDI, SAMPLES, LOOP and LIVE. MIDI and SAMPLES are meant to be used together: load the WAV files
