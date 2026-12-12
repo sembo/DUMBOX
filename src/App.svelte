@@ -269,7 +269,7 @@
       >
         <Icon name={studio.playing ? 'stop' : 'play'} />
       </button>
-      <!-- A record dot: red on the usual button grey while off; when on, the button turns red and the dot white. -->
+      <!-- A bar, unlike the record dot: red on the usual button grey while off; when on, the button turns red and the bar white. -->
       <button
         class="btn input"
         class:on={studio.inputOn}
@@ -277,7 +277,7 @@
         aria-pressed={studio.inputOn}
         onclick={() => studio.toggleInput()}
       >
-        <Icon name="rec" size={22} />
+        <span class="bar"></span>
       </button>
       <div class="tools">
         <button
@@ -412,6 +412,16 @@
     width: clamp(64px, 100vw - 296px, 128px);
     padding: 0;
     color: var(--rec);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  /* Three times as wide as the record dot, and lower than it. */
+  .bar {
+    width: 33px;
+    height: 8px;
+    border-radius: 1px;
+    background: currentColor;
   }
   .tool {
     flex: 0 1 40px;

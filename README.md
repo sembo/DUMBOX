@@ -4,7 +4,7 @@ A layered drum sampler / sequencer for Mac and iPhone, built as a PWA.
 
 Record a base loop, then stack tracks on top of it. Hits are placed by ear: press Play
 on a track while the loop runs and the hit lands where you pressed. Hold Delete to erase
-the hits you hear. Hits are only placed while INPUT is on (the red record-dot button; it turns red while on); turn it off to practise.
+the hits you hear. Hits are only placed while INPUT is on (the button with the red bar; it turns red while on); turn it off to practise.
 No piano roll — each track is a circle that lights up when it sounds.
 
 The toolbar (play on the left, INPUT in the middle, metronome, keyboard and ⋯ on the right) is at the bottom of the screen, with the scene buttons just above it,
