@@ -64,7 +64,8 @@ show where in the loop it is, and the whole circle lights up in the same color e
 ## On-screen keyboard
 
 The keyboard button (left of the ⋯ button) opens a piano keyboard across the whole width of the bottom of the screen
-(two octaves and a C). Pressing its keys plays the selected track's sample at that pitch, exactly like a MIDI keyboard
+(two octaves and a C). It stays open under the track editor, which moves up to make room (and scrolls if the screen
+is too short for both), so a sound can be played at any pitch while it is edited. Pressing its keys plays the selected track's sample at that pitch, exactly like a MIDI keyboard
 does (and with INPUT on it records the notes onto the loop), at a fixed velocity of 100. While it is
 open, the computer keys also play it, laid out like a piano (the letters are printed on the keys):
 

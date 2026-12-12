@@ -55,7 +55,8 @@
   )
 </script>
 
-<div class="backdrop">
+<!-- With the on-screen keyboard open the editor sits on top of it, so the edited sound can be played at any pitch. -->
+<div class="backdrop" class:above-keyboard={studio.keyboardOpen}>
   <div class="sheet" role="dialog" aria-label="Edit {track.name}">
     <header>
       <span class="name">{track.name}</span>
@@ -148,6 +149,9 @@
     justify-content: center;
     z-index: 10;
   }
+  .backdrop.above-keyboard {
+    bottom: var(--keyboard-height);
+  }
   .sheet {
     width: 100%;
     max-width: var(--max-width);
@@ -158,8 +162,13 @@
     display: flex;
     flex-direction: column;
     gap: var(--gap);
-    max-height: 100dvh;
+    /* Scrolls if it does not fit (a small phone with the keyboard open), staying clear of the status bar. */
+    max-height: calc(100% - env(safe-area-inset-top));
     overflow-y: auto;
+  }
+  .above-keyboard .sheet {
+    /* The keyboard below already keeps clear of the home indicator. */
+    padding-bottom: var(--gap);
   }
   .sheet > :global(*) {
     flex-shrink: 0;
