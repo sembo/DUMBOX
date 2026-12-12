@@ -84,9 +84,9 @@ export function pickFile(accept?: string, capture?: 'environment' | 'user'): Pro
     input.hidden = true
     // Phones grey out files whose extension they do not know, so do not filter there.
     if (accept) input.accept = accept
-    // A phone or tablet goes straight to the camera; a computer ignores this and shows the file dialog.
-    if (capture) input.capture = capture
     else if (!isTouchDevice()) input.accept = '.dumbox,.drumbox'
+    // A phone or tablet goes straight to the camera; a computer ignores this and shows the file dialog.
+    if (capture) input.setAttribute('capture', capture)
     const done = (file: File | null) => {
       input.remove()
       resolve(file)

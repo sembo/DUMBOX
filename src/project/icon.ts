@@ -11,8 +11,8 @@ const ICON_SIZE = 512
 
 /** Pictures the file dialog offers. */
 export const IMAGE_ACCEPT = 'image/*'
-/** The same, spelled out, so a phone shows its Files browser rather than the photo picker. */
-export const IMAGE_FILE_ACCEPT = '.png,.jpg,.jpeg,.gif,.webp,.heic,.heif,.avif'
+/** For a file chosen from the disk: the same, plus the extensions, for systems that do not match files by type. */
+export const IMAGE_FILE_ACCEPT = 'image/*,.png,.jpg,.jpeg,.gif,.webp,.heic,.heif,.avif'
 
 function load(file: File): Promise<HTMLImageElement> {
   const url = URL.createObjectURL(file)
