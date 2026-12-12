@@ -1,5 +1,6 @@
 <script lang="ts">
   import { keyDown, keyUp, releaseAll } from './app/keyboard'
+  import { menu } from './app/menu.svelte'
   import { studio, type Track } from './app/studio.svelte'
   import { BASE_ID } from './engine/types'
   import { doubleTap } from './ui/doubleTap'
@@ -8,6 +9,7 @@
   import Editor from './ui/Editor.svelte'
   import Icon from './ui/Icon.svelte'
   import Keyboard from './ui/Keyboard.svelte'
+  import { LONG_PRESS_MS } from './ui/recPress'
   import TrackPanel from './ui/TrackPanel.svelte'
 
   // The window's title: the name of the project file opened or saved last.
@@ -30,6 +32,32 @@
     for (let i = 0; i < cells.length; i += columns) out.push(cells.slice(i, i + columns))
     return out
   })
+
+  // A scene button: a touch switches to it at once. A right-click, or holding a finger on it, offers Delete Scene.
+  let sceneTimer = 0
+  function sceneMenu(button: HTMLElement, id: string) {
+    // Nothing to offer while it is the only scene.
+    if (studio.scenes.length < 2 || studio.recordingId !== null) return
+    const box = button.getBoundingClientRect()
+    // Above the button: the buttons are at the bottom of the screen, and a finger must not hide the menu.
+    menu.show(box.left, box.top - 56, [{ label: 'Delete Scene', action: () => studio.removeScene(id) }])
+  }
+  function sceneDown(e: PointerEvent, id: string) {
+    // Only the main button switches: a right-click (Ctrl+click on a Mac) just opens the menu.
+    if (e.button !== 0 || e.ctrlKey) return
+    studio.selectScene(id)
+    if (e.pointerType !== 'touch') return
+    const button = e.currentTarget as HTMLElement
+    window.clearTimeout(sceneTimer)
+    sceneTimer = window.setTimeout(() => sceneMenu(button, id), LONG_PRESS_MS)
+  }
+  function sceneUp() {
+    window.clearTimeout(sceneTimer)
+  }
+  function sceneContext(e: MouseEvent, id: string) {
+    e.preventDefault()
+    sceneMenu(e.currentTarget as HTMLElement, id)
+  }
 
   /** 83 seconds as "1:23". */
   function clock(seconds: number): string {
@@ -196,7 +224,11 @@
           class:current={scene.id === studio.sceneId}
           aria-pressed={scene.id === studio.sceneId}
           disabled={studio.recordingId !== null}
-          onpointerdown={() => studio.selectScene(scene.id)}
+          onpointerdown={(e) => sceneDown(e, scene.id)}
+          onpointerup={sceneUp}
+          onpointercancel={sceneUp}
+          onpointerleave={sceneUp}
+          oncontextmenu={(e) => sceneContext(e, scene.id)}
         >
           {i + 1}
         </button>

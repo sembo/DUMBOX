@@ -125,6 +125,9 @@ export class AudioEngine {
   reset() {
     this.send({ type: 'reset' })
   }
+  removeScene(scene: SceneId) {
+    this.send({ type: 'removeScene', scene })
+  }
   dupScene(from: SceneId, to: SceneId) {
     this.send({ type: 'dupScene', from, to })
   }

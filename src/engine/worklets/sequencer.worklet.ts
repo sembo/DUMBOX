@@ -209,6 +209,9 @@ class SequencerProcessor extends AudioWorkletProcessor {
         this.tapElapsed = null
         this.auditionId = null
         break
+      case 'removeScene':
+        if (cmd.scene !== this.activeId) this.scenes.delete(cmd.scene)
+        break
       case 'dupScene': {
         const from = this.sceneOf(cmd.from)
         const copy = newScene()

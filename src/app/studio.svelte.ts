@@ -430,6 +430,19 @@ class Studio {
     this.selectScene(scene.id)
   }
 
+  /** Throw a scene away, with its recordings and hits. There is always at least one scene. */
+  removeScene(id: SceneId) {
+    const index = this.scenes.findIndex((s) => s.id === id)
+    if (index < 0 || this.scenes.length < 2 || this.recordingId || this.editingId) return
+    // Ask first if there is something to lose: there is no undo.
+    const used = this.scenes[index].tracks.some((t) => t.sample)
+    if (used && !confirm(`Delete scene ${index + 1}? Its recordings and hits will be lost.`)) return
+    // Leaving the scene being played: go to the one before it (the next one, if it was the first).
+    if (id === this.sceneId) this.selectScene(this.scenes[index > 0 ? index - 1 : 1].id)
+    this.engine?.removeScene(id)
+    this.scenes = this.scenes.filter((s) => s.id !== id)
+  }
+
   /** Move the selection along the stack: +1 is the track above, -1 the one below. */
   moveSelection(delta: 1 | -1) {
     const index = this.tracks.findIndex((t) => t.id === this.selectedId)

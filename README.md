@@ -32,6 +32,10 @@ scene (nothing in it yet, so playback stops until a base is recorded). Each scen
 and selection. Samples are shared between a scene and its copies; editing a track in one scene
 does not change the other. Scenes cannot be switched while recording or editing.
 
+To delete a scene, right-click its number (on a phone, hold a finger on it) and choose Delete Scene.
+It asks first if the scene has any sound in it; there is no undo. The last remaining scene cannot be
+deleted.
+
 ### Longer scenes
 
 The − and + buttons at the lower left and lower right of the round BASE panel (7 and 5 o'clock) change how long the scene lasts. + pastes a copy

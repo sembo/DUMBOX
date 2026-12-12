@@ -94,6 +94,8 @@ export type EngineCommand =
   | { type: 'removeTrack'; scene: SceneId; id: TrackId }
   /** Forget every scene and stop; used before a project is loaded. */
   | { type: 'reset' }
+  /** Forget a scene. The app switches to another one first, so the played scene is never removed. */
+  | { type: 'removeScene'; scene: SceneId }
   /** Copy a scene (samples are shared, hits and flags copied). */
   | { type: 'dupScene'; from: SceneId; to: SceneId }
   /** Play another scene from the current playhead position. Performance commands act on the played scene. */
