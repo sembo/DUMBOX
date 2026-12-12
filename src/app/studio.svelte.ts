@@ -380,6 +380,8 @@ class Studio {
     if (this.playing) this.engine.stop()
     else this.engine.play()
     this.playing = !this.playing
+    // Play or Stop pressed while the base is edited: the loop stays as the player left it.
+    this.stopAfterEditor = false
   }
 
   private stopTransport() {
@@ -397,8 +399,10 @@ class Studio {
 
   /** Play another scene right away, from the playhead position the current one has reached. */
   selectScene(id: SceneId) {
-    // Not while recording or editing: those belong to the scene they started in.
-    if (id === this.sceneId || !this.sceneById(id) || this.recordingId || this.editingId) return
+    // Not while recording: that belongs to the scene it started in.
+    if (id === this.sceneId || !this.sceneById(id) || this.recordingId) return
+    // The editor works on a track of the scene being left.
+    if (this.editingId) this.closeEditor()
     for (const trackId of Object.keys(this.deleting)) this.deleteEnd(trackId)
     this.sceneId = id
     this.engine?.selectScene(id)
@@ -409,7 +413,9 @@ class Studio {
   /** Copy the current scene to a new last scene and switch to it. The copy sounds the same, so the switch is seamless. */
   duplicateScene() {
     const engine = this.engine
-    if (!engine || !this.hasBase || this.recordingId || this.editingId) return
+    if (!engine || !this.hasBase || this.recordingId) return
+    // Before copying: the base editor makes a muted base heard until it is closed.
+    if (this.editingId) this.closeEditor()
     const from = this.scene
     const copy: Scene = {
       id: `s${this.nextScene++}`,
@@ -424,7 +430,7 @@ class Studio {
 
   /** Add an empty scene (just the base slot) after the last one and switch to it. */
   addScene() {
-    if (!this.engine || this.recordingId || this.editingId) return
+    if (!this.engine || this.recordingId) return
     const scene = newScene(`s${this.nextScene++}`)
     this.scenes.push(scene)
     this.selectScene(scene.id)
@@ -433,7 +439,7 @@ class Studio {
   /** Throw a scene away, with its recordings and hits. There is always at least one scene. */
   removeScene(id: SceneId) {
     const index = this.scenes.findIndex((s) => s.id === id)
-    if (index < 0 || this.scenes.length < 2 || this.recordingId || this.editingId) return
+    if (index < 0 || this.scenes.length < 2 || this.recordingId) return
     // Ask first if there is something to lose: there is no undo.
     const used = this.scenes[index].tracks.some((t) => t.sample)
     if (used && !confirm(`Delete scene ${index + 1}? Its recordings and hits will be lost.`)) return
@@ -1090,17 +1096,25 @@ class Studio {
 
   // --- Editing -----------------------------------------------------------
 
+  /** The ⋯ button. The settings are under the tracks, so an open editor makes way for them. */
+  toggleSettings() {
+    if (this.editingId) this.closeEditor()
+    this.settingsOpen = !this.settingsOpen
+  }
+
   openEditor(id: TrackId) {
     if (!this.find(id)?.sample) return
     this.select(id)
+    this.settingsOpen = false
     this.editingId = id
     this.position = null
     this.engine?.watch(id)
     // The base editor works on the running loop.
     if (id === BASE_ID) {
       this.syncAudible()
-      this.stopAfterEditor = !this.playing
-      if (!this.playing) this.togglePlay()
+      const startsLoop = !this.playing
+      if (startsLoop) this.togglePlay()
+      this.stopAfterEditor = startsLoop
     }
   }
 

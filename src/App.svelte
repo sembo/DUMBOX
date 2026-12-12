@@ -113,22 +113,28 @@
   </div>
 {:else}
   <main>
-    <!-- Tracks stack upward: the base sits at the bottom of the stack (just above the scenes), new tracks pile on top. -->
-    <div class="stack" bind:clientWidth={stackWidth}>
-      {#each rows as row, r (r)}
-        <div class="row" class:alone={r === 0} style:--columns={row.length}>
-          {#each row as cell (cell.track?.id ?? 'add')}
-            {#if cell.track}
-              <TrackPanel track={cell.track} />
-            {:else}
-              <!-- The space the next track will take. Appears once there is a base to build on. -->
-              <button class="next" aria-label="Add track" onclick={() => studio.addTrack()}>
-                <Icon name="add" />
-              </button>
-            {/if}
-          {/each}
-        </div>
-      {/each}
+    <!-- The tracks, and the editor over them: the scenes, the toolbar and the keyboard below stay in reach. -->
+    <div class="tracks-area">
+      <!-- Tracks stack upward: the base sits at the bottom of the stack (just above the scenes), new tracks pile on top. -->
+      <div class="stack" bind:clientWidth={stackWidth}>
+        {#each rows as row, r (r)}
+          <div class="row" class:alone={r === 0} style:--columns={row.length}>
+            {#each row as cell (cell.track?.id ?? 'add')}
+              {#if cell.track}
+                <TrackPanel track={cell.track} />
+              {:else}
+                <!-- The space the next track will take. Appears once there is a base to build on. -->
+                <button class="next" aria-label="Add track" onclick={() => studio.addTrack()}>
+                  <Icon name="add" />
+                </button>
+              {/if}
+            {/each}
+          </div>
+        {/each}
+      </div>
+      {#if studio.editing}
+        <Editor track={studio.editing} />
+      {/if}
     </div>
     {#if studio.settingsOpen}
       <div class="settings">
@@ -293,7 +299,7 @@
         >
           <Icon name="keyboard" size={20} />
         </button>
-        <button class="btn icon" class:active={studio.settingsOpen} aria-label="Settings" onclick={() => (studio.settingsOpen = !studio.settingsOpen)}>
+        <button class="btn icon" class:active={studio.settingsOpen} aria-label="Settings" onclick={() => studio.toggleSettings()}>
           <Icon name="more" />
         </button>
       </div>
@@ -304,10 +310,6 @@
       <div class="kb-room"></div>
     {/if}
   </main>
-
-  {#if studio.editing}
-    <Editor track={studio.editing} />
-  {/if}
 {/if}
 
 <ContextMenu />
@@ -530,6 +532,13 @@
   .value {
     text-align: right;
     font-variant-numeric: tabular-nums;
+  }
+  .tracks-area {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
   }
   .stack {
     /* Room around the circles for the selected one's glow, which the scrolling box would cut off. The margin cancels the padding. */

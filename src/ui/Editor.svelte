@@ -55,8 +55,8 @@
   )
 </script>
 
-<!-- With the on-screen keyboard open the editor sits on top of it, so the edited sound can be played at any pitch. -->
-<div class="backdrop" class:above-keyboard={studio.keyboardOpen}>
+<!-- Covers the tracks only (its parent is their area), so the scenes, toolbar and keyboard stay in reach. -->
+<div class="backdrop">
   <div class="sheet" role="dialog" aria-label="Edit {track.name}">
     <header>
       <span class="name">{track.name}</span>
@@ -141,34 +141,27 @@
 
 <style>
   .backdrop {
-    position: fixed;
-    inset: 0;
+    position: absolute;
+    /* Out to the edges of the screen; the bottom stops above the scene buttons. */
+    inset: calc(var(--gap) * -1) calc(var(--gap) * -1) 0;
     background: var(--backdrop);
     display: flex;
     align-items: flex-end;
     justify-content: center;
     z-index: 10;
   }
-  .backdrop.above-keyboard {
-    bottom: var(--keyboard-height);
-  }
   .sheet {
     width: 100%;
     max-width: var(--max-width);
     background: var(--panel);
-    border-radius: var(--radius) var(--radius) 0 0;
+    border-radius: var(--radius);
     padding: var(--gap);
-    padding-bottom: calc(var(--gap) + env(safe-area-inset-bottom));
     display: flex;
     flex-direction: column;
     gap: var(--gap);
-    /* Scrolls if it does not fit (a small phone with the keyboard open), staying clear of the status bar. */
-    max-height: calc(100% - env(safe-area-inset-top));
+    /* Scrolls if it does not fit (a small phone, or the keyboard open). */
+    max-height: 100%;
     overflow-y: auto;
-  }
-  .above-keyboard .sheet {
-    /* The keyboard below already keeps clear of the home indicator. */
-    padding-bottom: var(--gap);
   }
   .sheet > :global(*) {
     flex-shrink: 0;
