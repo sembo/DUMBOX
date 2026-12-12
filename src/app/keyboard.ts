@@ -58,6 +58,12 @@ function keyboardAction(code: string, e: KeyboardEvent): Action | null {
   }
 }
 
+/** The number keys (also on the numeric pad) as their digit: 0 is the base, 1-9 are the first nine tracks above it. */
+function digitOf(code: string): number | null {
+  const m = /^(?:Digit|Numpad)([0-9])$/.exec(code)
+  return m ? Number(m[1]) : null
+}
+
 function actionFor(code: string, e: KeyboardEvent): Action | null {
   const editing = studio.editingId
   const id = studio.selectedId
@@ -66,6 +72,13 @@ function actionFor(code: string, e: KeyboardEvent): Action | null {
   if (studio.keyboardOpen) {
     const action = keyboardAction(code, e)
     if (action) return action
+  }
+
+  // 0-9 switch Mute of the base and the first nine tracks, whichever is selected. Further tracks have no key.
+  const digit = digitOf(code)
+  if (digit !== null) {
+    const target = studio.tracks[digit]
+    return target ? () => studio.toggleMute(target.id) : null
   }
 
   switch (code) {

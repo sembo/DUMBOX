@@ -198,7 +198,7 @@ becomes a new track named after the file. Files are mixed down to mono and limit
 
 ## Keys
 
-Keys act on the selected track (the one last touched).
+Keys act on the selected track (the one last touched), except 0 – 9, which name the track to mute.
 
 | Key | Action |
 | --- | --- |
@@ -206,6 +206,7 @@ Keys act on the selected track (the one last touched).
 | Delete (hold) | Erase the selected track's hits |
 | R | Start / stop recording (in the editor: re-record that track) |
 | S / M | Solo / Mute the selected track |
+| 0 – 9 | Mute on / off: 0 is the base, 1–9 are the first nine tracks above it, in the order they were added (more tracks have no key) |
 | E | Open / close the editor |
 | Esc | Input mode on / off (closes an open menu first) |
 | Z X C V B N M … | Play notes, while the on-screen keyboard is open (see above) |
