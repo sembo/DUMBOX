@@ -195,11 +195,12 @@ Under the waveform in a track's editor, three buttons sit side by side:
   work on it as usual. On a phone, which has no right button, long-press Rec for the same menu. The Rec button in a track's editor has the same menu, so a track that already has a sound can be given a generated one too.
   Esc or a click elsewhere closes a menu.
 - **Import sample**: the same menu ends with Import sample…, which opens a file dialog and makes the
-  chosen audio file (WAV, MP3, M4A, OGG, FLAC… whatever the browser can decode; at most 60 seconds,
-  several channels are mixed to mono). A video works too, for instance one taken with the phone's
-  Take Video in the same dialog: only its sound is used (AAC audio, which is what phones and most cameras
-  record). A video with no sound cannot be read the sound of that track, like a new recording. Dropping a file on
+  chosen audio file the sound of that track, like a new recording (WAV, MP3, M4A, OGG, FLAC… whatever
+  the browser can decode; at most 60 seconds; several channels are mixed to mono). Dropping a file on
   the window still adds it as a new track instead.
+- **Importing a video** (from the dialog, the phone's photo library or Take Video, or by dropping it)
+  takes its sound (AAC audio, which is what phones and most cameras record; a video with no sound cannot
+  be read). One still frame of it becomes the track's icon, replacing any picture the track had.
 - **Set Icon…**: puts a picture behind a track's circle. The next menu offers Take Photo (the camera app on a
   phone or tablet; on a computer a window with the webcam's picture in a circle, where Space or Take
   Photo shoots and Esc cancels), Photo Library and Choose File. The picture is cut to a centered square and shrunk

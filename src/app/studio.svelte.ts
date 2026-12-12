@@ -9,10 +9,11 @@ import { mixLoop, type MixTrack } from '../engine/dsp/mixdown'
 import { generateSound, SOUNDS, type SoundKind } from '../engine/dsp/generate'
 import { encodeMidi } from '../midi/export'
 import { midiAllowed, midiSupported, startMidi } from '../midi/midi'
-import { makeIcon, IMAGE_ACCEPT, IMAGE_FILE_ACCEPT, type TrackIcon } from '../project/icon'
+import { makeIcon, makeVideoIcon, IMAGE_ACCEPT, IMAGE_FILE_ACCEPT, type TrackIcon } from '../project/icon'
 import { AUDIO_ACCEPT, MIDI_FILE, WAV_FILE, ZIP_FILE, isTouchDevice, pickFile, saveFile } from '../project/files'
 import { decodeProject, encodeProject, type Project } from '../project/project'
 import { encodeWavPcm24 } from '../project/wav'
+import { looksLikeVideo } from '../project/mp4audio'
 import { writeZip } from '../project/zip'
 import {
   BASE_ID,
@@ -1021,15 +1022,22 @@ class Studio {
       const raw = await this.readAudio(file)
       if (!raw) continue
       const sc = this.scene
-      if (!this.hasBase) {
-        this.assignSample(sc, this.base, raw)
-      } else {
+      let t = this.base
+      if (this.hasBase) {
         this.addTrack()
-        const t = this.tracks[this.tracks.length - 1]
+        t = this.tracks[this.tracks.length - 1]
         t.name = trackNameFor(file.name, t.name)
-        this.assignSample(sc, t, raw)
       }
+      this.assignSample(sc, t, raw)
+      await this.iconFromVideo(file, t)
     }
+  }
+
+  /** A video's picture becomes the icon of the track that got its sound. Anything else leaves the icon as it was. */
+  private async iconFromVideo(file: File, t: Track) {
+    if (!looksLikeVideo(file)) return
+    const icon = await makeVideoIcon(file)
+    if (icon) t.icon = icon
   }
 
   /** Decode an audio file for use as a sample. Reports the problem and returns null if it cannot be used. */
@@ -1063,6 +1071,8 @@ class Studio {
     if (!raw || !t || this.recordingId) return
     this.assignSample(this.scene, t, raw)
     this.showNotice(`Imported ${file.name} in ${t.name}`)
+    // After the sound, so that it does not have to wait for the picture.
+    await this.iconFromVideo(file, t)
   }
 
   // --- Editing -----------------------------------------------------------
