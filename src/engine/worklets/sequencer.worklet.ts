@@ -243,7 +243,7 @@ class SequencerProcessor extends AudioWorkletProcessor {
         if (!t.sample) break
         startVoice(t, cmd.note, cmd.velocity, cmd.live === true)
         if (t.audible || cmd.live) this.send({ type: 'fired', id: cmd.id })
-        if (cmd.place !== false && this.inputEnabled && this.playing && this.loopLen > 0) {
+        if (this.inputEnabled && this.playing && this.loopLen > 0) {
           const at = mod(this.playhead - this.latency, this.loopLen)
           t.hits.push({ at, note: cmd.note, vel: cmd.velocity })
           t.placing.set(cmd.note, { at, from: currentFrame })

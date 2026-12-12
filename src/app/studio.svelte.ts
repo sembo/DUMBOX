@@ -558,8 +558,7 @@ class Studio {
     }
     this.midiLast = `${key} vel ${velocity} → ${track.name}`
     // Played live, so it is heard even when the track is muted (the notes already placed stay silent).
-    // While a track is being edited it is only heard: the editor is for trying the sound, so nothing is placed on the loop.
-    this.engine?.noteOn(id, note, velocity, true, this.editingId === null)
+    this.engine?.noteOn(id, note, velocity, true)
     this.midiHeld.set(note, id)
     this.pressed[id] = true
   }
@@ -1228,7 +1227,8 @@ class Studio {
   /**
    * The editor's play action (Space or the play button).
    * Base: restart the loop; a second call before it reaches the end sets the loop end there.
-   * Other tracks: play the sound once from the start.
+   * Other tracks: play the sound once from the start. With INPUT on while the loop runs it is a hit like any other,
+   * placed on the loop.
    */
   preview(id: TrackId) {
     // Not while recording: the loop would leak into the microphone, and a base tap would restart it.
@@ -1236,6 +1236,8 @@ class Studio {
     if (id === BASE_ID) {
       this.engine.tapBase()
       this.playing = true
+    } else if (this.inputOn && this.playing) {
+      this.engine.trigger(id)
     } else {
       this.engine.audition(id)
     }

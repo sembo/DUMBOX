@@ -99,7 +99,8 @@ sample at that pitch: middle C (note 60) plays it unchanged, other keys play it 
 the volume. Unless the track has a release (see below), the sample plays to its end whatever the key does. Notes you play are heard even if the track
 is muted (or another track is soloed); only the notes already placed on the loop stay silent. The Play
 button and Space work the same way. With INPUT on, the notes you play are
-placed on the loop with their pitch and velocity, like button presses; Delete erases them as usual. While a track's editor is open the notes are only heard, never placed, so you can try a sound out freely.
+placed on the loop with their pitch and velocity, like button presses; Delete erases them as usual. This is the same while a track's editor is open, where the editor's ▶ button (or Space) places a hit too;
+turn INPUT off to try a sound out without recording it.
 The base has no notes to play: select a track that has a sound (the menu's MIDI row shows the last key
 and where it went, so you can tell whether keys arrive).
 
