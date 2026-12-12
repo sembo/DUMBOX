@@ -1,6 +1,7 @@
 // Keyboard control. All key bindings live here; they act on the selected track.
 
 import { BASE_ID } from '../engine/types'
+import { camera } from './camera.svelte'
 import { menu } from './menu.svelte'
 import { studio } from './studio.svelte'
 
@@ -128,6 +129,15 @@ export function keyDown(e: KeyboardEvent) {
     if (e.repeat) return
     if (e.code === 'KeyS') void studio.saveProject()
     else void studio.pickProject()
+    return
+  }
+  // While the camera window is open its keys are the only ones: Space or Enter takes the picture, Escape cancels.
+  if (camera.open) {
+    if (e.metaKey || e.ctrlKey || e.altKey) return
+    e.preventDefault()
+    if (e.repeat) return
+    if (e.code === 'Escape') camera.cancel()
+    else if (e.code === 'Space' || e.code === 'Enter' || e.code === 'NumpadEnter') void camera.snap()
     return
   }
   // An open menu takes Escape for itself (the key that usually switches INPUT); other keys carry on as usual.

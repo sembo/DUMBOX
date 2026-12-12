@@ -1,7 +1,7 @@
 // Getting a project file out of and into the browser.
 
 /** Phones and tablets: their file picker and download handling differ from a desktop browser. */
-function isTouchDevice(): boolean {
+export function isTouchDevice(): boolean {
   return /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
 }
 
@@ -70,8 +70,8 @@ export async function saveFile(bytes: Uint8Array, name: string, kind: FileKind =
   return name
 }
 
-/** What the file dialog offers when asked for a sample. */
-export const AUDIO_ACCEPT = 'audio/*,.wav,.mp3,.m4a,.aac,.ogg,.flac,.aif,.aiff'
+/** What the file dialog offers when asked for a sample: audio, and videos (their sound is used). */
+export const AUDIO_ACCEPT = 'audio/*,.wav,.mp3,.m4a,.aac,.ogg,.flac,.aif,.aiff,video/*,.mov,.mp4,.m4v'
 
 /**
  * Ask for a file: a project file, or with `accept` another kind. Must be called straight from a click or key press.

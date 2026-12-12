@@ -182,10 +182,13 @@ Under the waveform in a track's editor, three buttons sit side by side:
   Esc or a click elsewhere closes a menu.
 - **Import sample**: the same menu ends with Import sample…, which opens a file dialog and makes the
   chosen audio file (WAV, MP3, M4A, OGG, FLAC… whatever the browser can decode; at most 60 seconds,
-  several channels are mixed to mono) the sound of that track, like a new recording. Dropping a file on
+  several channels are mixed to mono). A video works too, for instance one taken with the phone's
+  Take Video in the same dialog: only its sound is used (AAC audio, which is what phones and most cameras
+  record). A video with no sound cannot be read the sound of that track, like a new recording. Dropping a file on
   the window still adds it as a new track instead.
-- **Set Icon…**: puts a picture behind a track's circle. The next menu offers Take Photo (the camera on a
-  phone or tablet), Photo Library and Choose File. The picture is cut to a centered square and shrunk
+- **Set Icon…**: puts a picture behind a track's circle. The next menu offers Take Photo (the camera app on a
+  phone or tablet; on a computer a window with the webcam's picture in a circle, where Space or Take
+  Photo shoots and Esc cancels), Photo Library and Choose File. The picture is cut to a centered square and shrunk
   to at most 512 px, and shown dimmed so the buttons stay readable (the circle is still red while
   recording). It is saved in the project file (an `icons/` folder inside the ZIP) and comes back when the
   project is opened. Once a circle has a picture the menu also offers Remove Icon. Like the name, the

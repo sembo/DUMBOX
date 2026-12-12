@@ -1,6 +1,7 @@
 // App state and actions. Components read state from here and call its methods; only this file talks to the engine.
 
 import { AudioEngine } from '../engine/AudioEngine'
+import { camera } from './camera.svelte'
 import { listAudioDevices, onDevicesChanged, saveDevice, savedDevice, type AudioDevice, type AudioDevices } from '../engine/devices'
 import { pitchRatio, renderedLength, renderSample } from '../engine/dsp/effects'
 import { bakeEnvelope, envelopeOf } from '../engine/dsp/envelope'
@@ -9,7 +10,7 @@ import { generateSound, SOUNDS, type SoundKind } from '../engine/dsp/generate'
 import { encodeMidi } from '../midi/export'
 import { midiAllowed, midiSupported, startMidi } from '../midi/midi'
 import { makeIcon, IMAGE_ACCEPT, IMAGE_FILE_ACCEPT, type TrackIcon } from '../project/icon'
-import { AUDIO_ACCEPT, MIDI_FILE, WAV_FILE, ZIP_FILE, pickFile, saveFile } from '../project/files'
+import { AUDIO_ACCEPT, MIDI_FILE, WAV_FILE, ZIP_FILE, isTouchDevice, pickFile, saveFile } from '../project/files'
 import { decodeProject, encodeProject, type Project } from '../project/project'
 import { encodeWavPcm24 } from '../project/wav'
 import { writeZip } from '../project/zip'
@@ -658,10 +659,20 @@ class Studio {
   /** Ask for a picture and put it behind a track's circle. Call straight from a click. */
   async chooseIcon(id: TrackId, source: IconSource) {
     const sc = this.scene
-    const file =
-      source === 'camera'
-        ? await pickFile(IMAGE_ACCEPT, 'environment')
-        : await pickFile(source === 'file' ? IMAGE_FILE_ACCEPT : IMAGE_ACCEPT)
+    let file: File | null
+    if (source === 'camera' && !isTouchDevice() && camera.available) {
+      // A computer has no camera app to hand over to: take the picture here, with the webcam.
+      try {
+        file = await camera.shoot()
+      } catch (e) {
+        this.error = `Camera unavailable: ${e instanceof Error ? e.message : e}`
+        return
+      }
+    } else if (source === 'camera') {
+      file = await pickFile(IMAGE_ACCEPT, 'environment')
+    } else {
+      file = await pickFile(source === 'file' ? IMAGE_FILE_ACCEPT : IMAGE_ACCEPT)
+    }
     if (!file) return
     try {
       const icon = await makeIcon(file)

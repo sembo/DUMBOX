@@ -3,6 +3,7 @@
   import { studio, type Track } from './app/studio.svelte'
   import { BASE_ID } from './engine/types'
   import { doubleTap } from './ui/doubleTap'
+  import CameraCapture from './ui/CameraCapture.svelte'
   import ContextMenu from './ui/ContextMenu.svelte'
   import Editor from './ui/Editor.svelte'
   import Icon from './ui/Icon.svelte'
@@ -63,6 +64,7 @@
   onkeydown={keyDown}
   onkeyup={keyUp}
   onblur={releaseAll}
+  onpointerdowncapture={() => void studio.engine?.wake()}
   ondragenter={dragEnter}
   ondragleave={dragLeave}
   ondragover={dragOver}
@@ -278,6 +280,7 @@
 {/if}
 
 <ContextMenu />
+<CameraCapture />
 
 {#if studio.engine && studio.keyboardOpen}
   <Keyboard />

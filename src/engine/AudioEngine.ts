@@ -1,5 +1,6 @@
 // Main-thread facade over the audio graph. The UI talks to the engine only through this class.
 
+import { AAC_PRIMING_FRAMES, extractAac, looksLikeVideo } from '../project/mp4audio'
 import sequencerUrl from './worklets/sequencer.worklet.ts?worker&url'
 import recorderUrl from './worklets/recorder.worklet.ts?worker&url'
 import { listAudioDevices, type AudioDevices } from './devices'
@@ -164,16 +165,44 @@ export class AudioEngine {
     return this.ctx.state
   }
 
+  /**
+   * Start the audio again if the system stopped it. iOS does this when the camera or another app takes over the
+   * audio (after "Take Video" in a file dialog, say), and does not start it again by itself. Call from a tap.
+   * A system that is still busy never answers, so this gives up waiting after a moment.
+   */
+  async wake(): Promise<void> {
+    if (this.ctx.state === 'running') return
+    await Promise.race([this.ctx.resume().catch(() => {}), new Promise((resolve) => setTimeout(resolve, 1000))])
+  }
+
   // --- Files -------------------------------------------------------------
 
-  /** Decode an audio file to mono at the engine's sample rate. Throws if the browser cannot read it. */
+  /**
+   * Decode an audio file to mono at the engine's sample rate. Throws if the browser cannot read it.
+   * A video (the camera's .MOV) gives its sound: Safari cannot decode those files itself, so the audio track is taken
+   * out and decoded alone.
+   */
   async decodeFile(file: File): Promise<Float32Array> {
-    const decoded = await this.ctx.decodeAudioData(await file.arrayBuffer())
-    const out = new Float32Array(decoded.length)
+    let decoded: AudioBuffer | null = null
+    let skip = 0
+    if (looksLikeVideo(file)) {
+      try {
+        const aac = await extractAac(file)
+        if (aac) {
+          decoded = await this.ctx.decodeAudioData(aac.adts.buffer as ArrayBuffer)
+          // The decoder's warm-up silence, which a video file says to skip and a bare stream cannot (counted at this rate).
+          skip = Math.min(decoded.length - 1, Math.round((AAC_PRIMING_FRAMES * decoded.sampleRate) / aac.sampleRate))
+        }
+      } catch {
+        // Fall through to the browser's own decoder.
+      }
+    }
+    decoded ??= await this.ctx.decodeAudioData(await file.arrayBuffer())
+    const out = new Float32Array(decoded.length - skip)
     const channels = decoded.numberOfChannels
     for (let c = 0; c < channels; c++) {
       const data = decoded.getChannelData(c)
-      for (let i = 0; i < out.length; i++) out[i] += data[i] / channels
+      for (let i = 0; i < out.length; i++) out[i] += data[i + skip] / channels
     }
     return out
   }
@@ -240,6 +269,7 @@ export class AudioEngine {
   async startRecording(): Promise<void> {
     if (this.stream) return
     setAudioSession('play-and-record')
+    await this.wake()
     const stream = await this.openMic()
     this.stream = stream
     const track = stream.getAudioTracks()[0]
