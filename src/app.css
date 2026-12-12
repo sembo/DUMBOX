@@ -14,7 +14,6 @@
   --outline: #5a5a5a;
   --accent: #e8e8e8;
   --led: #ffb020;
-  --led-off: #333;
   --rec: #ff3b30;
   /* Mute / Solo while on. */
   --latch-on: #f2f2f2;
@@ -35,7 +34,6 @@
   --btn-height: 52px;
   --scene-height: 36px;
   --panel-height: calc(var(--btn-height) + 38px);
-  --led-size: 10px;
   /* The round BASE panel: its width (the circle's diameter), the label under it, and the size of the buttons on it. */
   --dial-size: 276px;
   --dial-label: 24px;

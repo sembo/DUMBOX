@@ -8,7 +8,6 @@
   import Editor from './ui/Editor.svelte'
   import Icon from './ui/Icon.svelte'
   import Keyboard from './ui/Keyboard.svelte'
-  import Led from './ui/Led.svelte'
   import TrackPanel from './ui/TrackPanel.svelte'
 
   // The window's title: the name of the project file opened or saved last.
@@ -221,7 +220,7 @@
       </button>
     </div>
 
-    <!-- The toolbar, at the bottom of the screen. -->
+    <!-- The toolbar, at the bottom of the screen: play on the left, INPUT in the middle, the rest on the right. -->
     <div class="toolbar">
       <button
         class="btn transport"
@@ -232,7 +231,6 @@
       >
         <Icon name={studio.playing ? 'stop' : 'play'} />
       </button>
-      <Led count={studio.flashes.base ?? 0} />
       <!-- A record dot: red on the usual button grey while off; when on, the button turns red and the dot white. -->
       <button
         class="btn input"
@@ -243,29 +241,30 @@
       >
         <Icon name="rec" size={22} />
       </button>
-      <button
-        class="btn tool"
-        class:on={studio.metronomeOn}
-        aria-label="Metronome"
-        aria-pressed={studio.metronomeOn}
-        disabled={!studio.hasBase}
-        onclick={() => studio.toggleMetronome()}
-      >
-        <Icon name="metronome" size={20} />
-      </button>
-      <span class="spacer"></span>
-      <button
-        class="btn tool"
-        class:on={studio.keyboardOpen}
-        aria-label="Keyboard"
-        aria-pressed={studio.keyboardOpen}
-        onclick={() => studio.toggleKeyboard()}
-      >
-        <Icon name="keyboard" size={20} />
-      </button>
-      <button class="btn icon" class:active={studio.settingsOpen} aria-label="Settings" onclick={() => (studio.settingsOpen = !studio.settingsOpen)}>
-        <Icon name="more" />
-      </button>
+      <div class="tools">
+        <button
+          class="btn tool"
+          class:on={studio.metronomeOn}
+          aria-label="Metronome"
+          aria-pressed={studio.metronomeOn}
+          disabled={!studio.hasBase}
+          onclick={() => studio.toggleMetronome()}
+        >
+          <Icon name="metronome" size={20} />
+        </button>
+        <button
+          class="btn tool"
+          class:on={studio.keyboardOpen}
+          aria-label="Keyboard"
+          aria-pressed={studio.keyboardOpen}
+          onclick={() => studio.toggleKeyboard()}
+        >
+          <Icon name="keyboard" size={20} />
+        </button>
+        <button class="btn icon" class:active={studio.settingsOpen} aria-label="Settings" onclick={() => (studio.settingsOpen = !studio.settingsOpen)}>
+          <Icon name="more" />
+        </button>
+      </div>
     </div>
 
     <!-- Room for the on-screen keyboard, so it never covers the tracks. -->
@@ -355,29 +354,35 @@
     padding-top: calc(var(--gap) + env(safe-area-inset-top));
     padding-bottom: calc(var(--gap) + env(safe-area-inset-bottom));
   }
+  /* The two sides are equally wide, so the middle button is in the middle of the screen. */
   .toolbar {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     align-items: center;
     gap: var(--gap);
   }
   .transport {
-    /* Wide when there is room, narrower on small phones so the top bar stays on one line. */
-    flex: 0 1 calc(var(--btn-height) * 1.6);
-    min-width: 48px;
+    justify-self: start;
+    width: min(100%, calc(var(--btn-height) * 1.6));
+  }
+  .tools {
+    display: flex;
+    justify-content: flex-end;
+    gap: 4px;
   }
   .icon {
     width: 44px;
   }
+  /* As wide as the two sides leave room for (they need 132px each), within limits. */
   .input {
-    flex-shrink: 0;
-    width: 48px;
+    width: clamp(64px, 100vw - 296px, 128px);
     padding: 0;
     color: var(--rec);
   }
   .tool {
-    flex-shrink: 0;
-    width: 40px;
+    flex: 0 1 40px;
+    min-width: 0;
+    padding: 0;
     color: var(--text-dim);
   }
   .tool.on {
@@ -387,9 +392,6 @@
   .input.on {
     background: var(--rec);
     color: #fff;
-  }
-  .spacer {
-    flex: 1;
   }
   .scenes {
     display: flex;

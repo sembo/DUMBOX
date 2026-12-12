@@ -7,7 +7,7 @@ on a track while the loop runs and the hit lands where you pressed. Hold Delete 
 the hits you hear. Hits are only placed while INPUT is on (the red record-dot button; it turns red while on); turn it off to practise.
 No piano roll — each track is a circle that lights up when it sounds.
 
-The toolbar (play, INPUT, metronome, keyboard, ⋯) is at the bottom of the screen, with the scene buttons just above it,
+The toolbar (play on the left, INPUT in the middle, metronome, keyboard and ⋯ on the right) is at the bottom of the screen, with the scene buttons just above it,
 then the base, and new tracks pile up above that (scroll up for the older ones).
 
 It can be installed as an app (Chrome: the install button in the address bar; Safari on Mac: Add to Dock; iPhone / iPad:
@@ -44,17 +44,18 @@ position bar covers the whole length. A MIDI export of the scene has one bar per
 
 ## Metronome
 
-The metronome button (next to INPUT) turns the click on and off. Its beats come from the
+The metronome button (next to the keyboard button) turns the click on and off. Its beats come from the
 base track: the length of the base loop is four beats, so there is no tempo setting, and it cannot
 be turned on until a base has been recorded. The loop start is beat 1 (a higher click); the other
 three beats divide the loop evenly, so the click always stays with the loop. Change the length of
-the base (trim, pitch, or the tap in the base editor) and the tempo follows. While the loop is
-stopped the click keeps going at the same tempo. The on/off state is not saved in the project.
+the base (trim, pitch, or the tap in the base editor) and the tempo follows. The click sounds only
+while the loop plays: stopping the loop silences it, and the button stays on for the next time.
+The on/off state is not saved in the project.
 
 ## Loop position
 
 While the loop plays, a marker goes once round the rim of the round BASE panel, clockwise from 12 o'clock, to
-show where in the loop it is, and the whole circle lights up in the same color each time the loop comes round to its start (not while the base is muted). It is only a display, and it is delayed to match what you hear, like the LED. The marker follows the loop even when the base is muted.
+show where in the loop it is, and the whole circle lights up in the same color each time the loop comes round to its start (not while the base is muted). It is only a display, and it is delayed to match what you hear. The marker follows the loop even when the base is muted.
 
 ## On-screen keyboard
 

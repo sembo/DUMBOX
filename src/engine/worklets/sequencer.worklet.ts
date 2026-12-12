@@ -96,9 +96,6 @@ class SequencerProcessor extends AudioWorkletProcessor {
   private pieceBuf = new Float32Array(CAPTURE_PIECE)
   private pieceFill = 0
   /** The own clock used while the loop is stopped: frames until the next click, the beat of the bar it is, and where the click being played has got to (-1: none). */
-  private metroCountdown = 0
-  private metroBeat = 0
-  private metroSync = false
   private clickPos = -1
   private clickAccent = false
 
@@ -231,12 +228,7 @@ class SequencerProcessor extends AudioWorkletProcessor {
         if (this.loopLen > 0) this.playing = true
         break
       case 'setMetronome':
-        // Turning it on starts a bar right away.
-        if (cmd.on && !this.metroOn) this.metroSync = true
         this.metroOn = cmd.on
-        break
-      case 'metroSync':
-        this.metroSync = true
         break
       case 'stop':
         this.playing = false
@@ -419,54 +411,32 @@ class SequencerProcessor extends AudioWorkletProcessor {
   }
 
   /**
-   * The click: four beats per loop, so its tempo follows the length of the base.
-   * While the loop plays, beat k sits at k/4 of the loop (the loop start is beat 1, accented), so it can never drift.
-   * While the loop is stopped it runs on its own clock at the same tempo.
+   * The click: four beats per loop, so its tempo follows the length of the base. It sounds only while the loop plays:
+   * beat k sits at k/4 of the loop (the loop start is beat 1, accented), so it can never drift.
    */
   private renderMetronome(out: Float32Array, n: number, start: number, running: boolean) {
     const len = this.loopLen
-    if (!this.metroOn || len === 0) {
+    if (!this.metroOn || !running || len === 0) {
       this.clickPos = -1
-      this.metroSync = true
       return
     }
     const clickFrames = Math.round(sampleRate * CLICK_SEC)
     // The tempo belongs to one pass of the base; an extended scene just has more bars.
     const bar = this.base!.length
-    const beatFrames = Math.max(1, Math.round(bar / BEATS_PER_BAR))
     // Beats of the loop that start inside this block: [offset in block, beat number within its bar].
     const beats: [number, number][] = []
-    if (running) {
-      for (let b = 0; b < len / bar; b++) {
-        for (let k = 0; k < BEATS_PER_BAR; k++) {
-          const off = windowOffset(b * bar + Math.floor((bar * k) / BEATS_PER_BAR), start, n, len)
-          if (off >= 0) beats.push([off, k])
-        }
+    for (let b = 0; b < len / bar; b++) {
+      for (let k = 0; k < BEATS_PER_BAR; k++) {
+        const off = windowOffset(b * bar + Math.floor((bar * k) / BEATS_PER_BAR), start, n, len)
+        if (off >= 0) beats.push([off, k])
       }
-      // Whenever the loop stops, the own clock starts with a new bar.
-      this.metroSync = true
     }
     for (let i = 0; i < n; i++) {
-      if (running) {
-        for (const [off, k] of beats) {
-          if (off === i) {
-            this.clickPos = 0
-            this.clickAccent = k === 0
-          }
-        }
-      } else {
-        if (this.metroSync) {
-          this.metroSync = false
-          this.metroBeat = 0
-          this.metroCountdown = 0
-        }
-        if (this.metroCountdown <= 0) {
+      for (const [off, k] of beats) {
+        if (off === i) {
           this.clickPos = 0
-          this.clickAccent = this.metroBeat % BEATS_PER_BAR === 0
-          this.metroBeat++
-          this.metroCountdown = beatFrames
+          this.clickAccent = k === 0
         }
-        this.metroCountdown--
       }
       if (this.clickPos >= 0) {
         const t = this.clickPos / sampleRate

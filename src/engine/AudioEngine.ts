@@ -280,8 +280,6 @@ export class AudioEngine {
     this.micSource.connect(this.recorder)
     this.chunks = []
     this.recorder.port.postMessage('start')
-    // A recording starts on beat 1.
-    this.send({ type: 'metroSync' })
   }
 
   /** Open the chosen microphone, or the system's if none is chosen or the chosen one is gone (unplugged). */
