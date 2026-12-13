@@ -136,6 +136,12 @@ A recording or picture shared by duplicated scenes is stored once. Opening repla
 You can also drop a `.dumbox` file on the window. Files saved earlier as `.drumbox` still open. On a phone, SAVE opens the share sheet.
 Projects saved at another sample rate are converted when opened.
 
+The first screen lists the last 5 projects saved, under OPEN PROJECT: tap a name to open it. For this, saving also
+keeps a copy inside the app (in the browser's storage). Desktop Chrome and Edge read the file itself, so later changes
+to it are picked up (they may ask to allow it). Elsewhere, such as Safari and iPhone, it is the copy from the time of
+saving on that device that opens: for a file changed since, for example on another device through Google Drive, use
+OPEN PROJECT. Clearing the site's data empties the list.
+
 ### Sharing through Google Drive
 
 The app has no accounts or cloud of its own. To keep projects and samples in Google Drive and use them on

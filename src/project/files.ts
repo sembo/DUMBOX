@@ -5,7 +5,14 @@ export function isTouchDevice(): boolean {
   return /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
 }
 
-type SaveHandle = { name: string; createWritable(): Promise<{ write(data: Uint8Array): Promise<void>; close(): Promise<void> }> }
+/** A file on disk the page may come back to (File System Access API: desktop Chrome and Edge). */
+export interface FileHandle {
+  name: string
+  getFile(): Promise<File>
+  queryPermission?(access: { mode: 'read' }): Promise<PermissionState>
+  requestPermission?(access: { mode: 'read' }): Promise<PermissionState>
+}
+type SaveHandle = FileHandle & { createWritable(): Promise<{ write(data: Uint8Array): Promise<void>; close(): Promise<void> }> }
 type SavePicker = (options: object) => Promise<SaveHandle>
 
 const isCancel = (e: unknown) => e instanceof DOMException && e.name === 'AbortError'
@@ -28,8 +35,16 @@ export const ZIP_FILE: FileKind = { description: 'ZIP archive', mime: 'applicati
 export const WAV_FILE: FileKind = { description: 'WAV audio', mime: 'audio/wav', extensions: ['.wav'] }
 export const MIDI_FILE: FileKind = { description: 'MIDI file', mime: 'audio/midi', extensions: ['.mid'] }
 
-/** Save a file the best way the browser allows. Returns the file name used, or null if the player cancelled. */
-export async function saveFile(bytes: Uint8Array, name: string, kind: FileKind = PROJECT_FILE): Promise<string | null> {
+/**
+ * Save a file the best way the browser allows. Returns the file name used, or null if the player cancelled.
+ * `onHandle` is given the written file where the browser can reach it again.
+ */
+export async function saveFile(
+  bytes: Uint8Array,
+  name: string,
+  kind: FileKind = PROJECT_FILE,
+  onHandle?: (handle: FileHandle) => void,
+): Promise<string | null> {
   // Desktop Chrome: a real "Save as" dialog.
   const picker = (window as unknown as { showSaveFilePicker?: SavePicker }).showSaveFilePicker
   if (picker) {
@@ -41,6 +56,7 @@ export async function saveFile(bytes: Uint8Array, name: string, kind: FileKind =
       const writable = await handle.createWritable()
       await writable.write(bytes)
       await writable.close()
+      onHandle?.(handle)
       return handle.name
     } catch (e) {
       if (isCancel(e)) return null

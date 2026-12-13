@@ -10,7 +10,8 @@ import { generateSound, SOUNDS, type SoundKind } from '../engine/dsp/generate'
 import { encodeMidi } from '../midi/export'
 import { midiAllowed, midiSupported, startMidi } from '../midi/midi'
 import { makeIcon, makeVideoIcon, IMAGE_ACCEPT, IMAGE_FILE_ACCEPT, type TrackIcon } from '../project/icon'
-import { AUDIO_ACCEPT, MIDI_FILE, WAV_FILE, ZIP_FILE, isTouchDevice, pickFile, saveFile } from '../project/files'
+import { type FileHandle, PROJECT_FILE, AUDIO_ACCEPT, MIDI_FILE, WAV_FILE, ZIP_FILE, isTouchDevice, pickFile, saveFile } from '../project/files'
+import { addRecent, listRecent, readRecent, type RecentProject } from '../project/recent'
 import { decodeProject, encodeProject, type Project } from '../project/project'
 import { encodeWavPcm24 } from '../project/wav'
 import { looksLikeVideo } from '../project/mp4audio'
@@ -94,6 +95,8 @@ class Studio {
   entered = $state(false)
   /** A project file the app was launched with (double-clicked in Finder). Waits on the first screen for a tap. */
   launchFile = $state<File | null>(null)
+  /** The projects saved last, newest first: listed on the first screen. */
+  recent = $state<RecentProject[]>([])
   /** The settings panel (the ⋯ button) is open. */
   settingsOpen = $state(false)
   /** File name (no folders) of the project opened or saved last, shown as the window's title. Null for a new one. */
@@ -191,6 +194,36 @@ class Studio {
     const file = await picking
     await starting
     if (file && this.engine && (await this.openProject(file))) this.entered = true
+  }
+
+  /** A project on the first screen's recent list: like OPEN PROJECT, without the file dialog. Call from a tap. */
+  async openRecent(name: string) {
+    const starting = this.start()
+    let file: File | null = null
+    try {
+      file = await readRecent(name)
+    } catch (e) {
+      this.error = `Could not open ${name}: ${e instanceof Error ? e.message : e}`
+    }
+    await starting
+    if (file && this.engine && (await this.openProject(file))) this.entered = true
+  }
+
+  async refreshRecent() {
+    try {
+      this.recent = await listRecent()
+    } catch {
+      // No storage (some private windows): there is just no list.
+    }
+  }
+
+  private async rememberProject(name: string, bytes: Uint8Array, handle?: FileHandle) {
+    try {
+      await addRecent(name, bytes, handle)
+    } catch {
+      // The file itself is saved; it is only missing from the recent list.
+    }
+    await this.refreshRecent()
   }
 
   /**
@@ -763,10 +796,13 @@ class Studio {
     if (this.isEmpty) return
     const name = `DUMBOX ${this.stamp()}.dumbox`
     try {
-      const saved = await saveFile(encodeProject(this.exportProject()), name)
+      const bytes = encodeProject(this.exportProject())
+      let handle: FileHandle | undefined
+      const saved = await saveFile(bytes, name, PROJECT_FILE, (h) => (handle = h))
       if (saved) {
         this.projectName = saved
         this.showNotice(`Saved ${saved}`)
+        void this.rememberProject(saved, bytes, handle)
       }
     } catch (e) {
       this.error = `Could not save: ${e instanceof Error ? e.message : e}`

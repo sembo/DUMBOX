@@ -109,6 +109,16 @@
       <button class="choice" disabled={studio.starting} onclick={() => studio.newProject()}>NEW PROJECT</button>
       <button class="choice" disabled={studio.starting} onclick={() => studio.openProjectAtStart()}>OPEN PROJECT</button>
     </div>
+    {#if studio.recent.length > 0}
+      <div class="recent" role="group" aria-label="Recent projects">
+        <span class="hint">RECENT</span>
+        {#each studio.recent as project (project.name)}
+          <button disabled={studio.starting} onclick={() => studio.openRecent(project.name)}>
+            {project.name.replace(/\.(dumbox|drumbox)$/i, '')}
+          </button>
+        {/each}
+      </div>
+    {/if}
     <span class="hint">{studio.starting ? 'STARTING…' : (studio.launchFile?.name.toUpperCase() ?? '')}</span>
   </div>
 {:else}
@@ -336,7 +346,38 @@
     align-items: center;
     justify-content: center;
     gap: 20px;
+    /* Scrolls if the recent projects do not fit (a phone held sideways). */
+    justify-content: safe center;
+    overflow-y: auto;
+    padding: calc(var(--gap) + env(safe-area-inset-top)) var(--gap) calc(var(--gap) + env(safe-area-inset-bottom));
     background: var(--bg);
+    color: var(--text);
+  }
+  .start > * {
+    flex-shrink: 0;
+  }
+  .recent {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    max-width: 100%;
+  }
+  .recent button {
+    max-width: 100%;
+    min-height: 40px;
+    padding: 8px 20px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 13px;
+    letter-spacing: 0.04em;
+    color: var(--text-dim);
+    background: none;
+    border: none;
+    border-radius: var(--radius);
+  }
+  .recent button:active {
+    background: var(--btn);
     color: var(--text);
   }
   /* Plain text, with plenty of room between the two and around each, so a finger cannot hit the wrong one. */
