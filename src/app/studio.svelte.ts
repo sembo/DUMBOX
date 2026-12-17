@@ -82,6 +82,8 @@ export interface Deck {
   loopPosition: number | null
   /** Increments each time a track sounds; the circles watch it. */
   flashes: Record<TrackId, number>
+  /** Increments each time the loop starts over, heard or not; the MIX screen's circles watch it. */
+  loopStarts: number
   /** The MIX screen's Mute and Solo of the whole project. They are not saved in it. */
   mute: boolean
   solo: boolean
@@ -145,6 +147,9 @@ class Studio {
   deckId = $state('d1')
   /** MIX: every project side by side (TOP). Otherwise inside one project. */
   view = $state<'mix' | 'project'>('project')
+  /** MIX: project files being read, each shown as a pulsing circle until it is on the screen. */
+  loading = $state<{ key: number; name: string }[]>([])
+  private nextLoad = 1
   /** MIX: the project whose tempo the others can follow. */
   masterId = $state<string | null>(null)
   /** A project file has been read, and the player is asked where it goes. */
@@ -345,6 +350,8 @@ class Studio {
       setTimeout(() => {
         deck.flashes[ev.id] = (deck.flashes[ev.id] ?? 0) + 1
       }, delay)
+    } else if (ev.type === 'loopStart') {
+      setTimeout(() => deck.loopStarts++, delay)
     } else if (ev.type === 'position') {
       setTimeout(() => {
         if (this.deckId === deckId && this.editingId === ev.id) this.position = ev.progress
@@ -577,6 +584,11 @@ class Studio {
 
   get mixFull(): boolean {
     return this.decks.length >= MAX_DECKS
+  }
+
+  /** The projects on the MIX screen. A lone untouched new one steps aside for the first that is being loaded. */
+  get mixDecks(): Deck[] {
+    return this.loading.length > 0 && this.decks.length === 1 && isBlankDeck(this.decks[0]) ? [] : this.decks
   }
 
   /** M: make a project the master, or stop being it (which switches every Sync off). Nothing changes speed by itself. */
@@ -1255,13 +1267,27 @@ class Studio {
 
   /** Add project files to the MIX screen. What is playing carries on. Returns whether any was added. */
   async addToMix(files: File[]): Promise<boolean> {
+    // A circle for each file there is room for, before the reading starts.
+    const taken = this.decks.length === 1 && isBlankDeck(this.decks[0]) ? 0 : this.decks.length
+    const room = Math.max(0, MAX_DECKS - taken - this.loading.length)
+    const waiting = files.map((f, i) => (i < room ? { key: this.nextLoad++, name: projectLabel(f.name) } : null))
+    this.loading.push(...waiting.filter((w) => w !== null))
+    const done = (i: number) => (this.loading = this.loading.filter((l) => l.key !== waiting[i]?.key))
+
     let added = false
-    for (const file of files) {
-      const project = await this.readProject(file)
-      if (!project) continue
-      // Full: the rest are left out, and the message says why.
-      if (!this.addLoaded(file.name, project)) break
-      added = true
+    try {
+      // Let the circles be drawn: unpacking a project holds up the screen for a moment.
+      if (room > 0) await new Promise((resolve) => setTimeout(resolve, 50))
+      for (const [i, file] of files.entries()) {
+        const project = await this.readProject(file)
+        done(i)
+        if (!project) continue
+        // Full: the rest are left out, and the message says why.
+        if (!this.addLoaded(file.name, project)) break
+        added = true
+      }
+    } finally {
+      files.forEach((_, i) => done(i))
     }
     return added
   }
@@ -1756,7 +1782,11 @@ function isBlankDeck(deck: Deck): boolean {
 
 /** A project's name as shown, without the extension. */
 export function deckLabel(deck: Deck): string {
-  return deck.name?.replace(/\.(dumbox|drumbox)$/i, '') ?? 'UNTITLED'
+  return deck.name === null ? 'UNTITLED' : projectLabel(deck.name)
+}
+
+function projectLabel(fileName: string): string {
+  return fileName.replace(/\.(dumbox|drumbox)$/i, '')
 }
 
 function newDeck(id: string): Deck {
@@ -1769,6 +1799,7 @@ function newDeck(id: string): Deck {
     playing: false,
     loopPosition: null,
     flashes: {},
+    loopStarts: 0,
     mute: false,
     solo: false,
     volume: 1,

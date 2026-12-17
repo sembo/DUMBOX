@@ -35,6 +35,9 @@ and the button at 12 o'clock goes into it. Nothing is recorded or edited on the 
 right-click) a circle, away from the buttons, for Remove from MIX; it asks first only if the project has changes that
 are not in its file. Mute and Solo there are not saved in the project.
 
+Every playing project lights up at the start of its loop, also one that is muted or turned down, so that its beat can
+be seen before it is brought in. While a project file is being read, a circle breathes where it will appear.
+
 The MIX screen holds up to 4 projects. The **+** circle, shown while there is room, opens the file dialog; several
 `.dumbox` files can be chosen at once. Dropping them on the screen adds them too. **LIVE** at the lower right records
 the whole mix.

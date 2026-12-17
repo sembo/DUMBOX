@@ -525,7 +525,10 @@ class SequencerProcessor extends AudioWorkletProcessor {
       if (this.baseAudible) {
         for (let i = 0; i < n; i++) left[i] += base[((start + i) % len) % base.length]
       }
-      if (this.baseAudible && windowOffset(0, start, n, len) >= 0) this.send({ type: 'fired', id: BASE_ID })
+      if (windowOffset(0, start, n, len) >= 0) {
+        this.send({ type: 'loopStart' })
+        if (this.baseAudible) this.send({ type: 'fired', id: BASE_ID })
+      }
     }
 
     // Tracks.

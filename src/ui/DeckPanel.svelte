@@ -1,7 +1,6 @@
 <script lang="ts">
   import { menu } from '../app/menu.svelte'
   import { deckLabel, hasBaseNow, studio, TEMPO_RANGE, type Deck } from '../app/studio.svelte'
-  import { BASE_ID } from '../engine/types'
   import { at } from './at'
   import Dial from './Dial.svelte'
   import Fader from './Fader.svelte'
@@ -70,7 +69,7 @@
   <Dial
     {selected}
     icon={base.icon}
-    flash={studio.heard(deck) ? (deck.flashes[BASE_ID] ?? 0) : 0}
+    flash={deck.loopStarts}
     loop={hasBase ? deck.loopPosition : undefined}
     onpointerdowncapture={() => studio.selectDeck(deck.id)}
     dial={{
