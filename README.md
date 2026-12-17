@@ -153,6 +153,8 @@ both a Mac and an iPhone, use the Drive that the system already offers:
 - **iPhone / iPad**: install the Google Drive app and switch Drive on in the Files app (Browse, ⋯, Edit).
   SAVE and EXPORT open the share sheet: choose Save to Files, then Drive. OPEN and Import sample open the
   Files browser, where Drive is listed.
+- After saving to Drive on a phone, open the Drive app and check that the file is there with a size. A file of 0 bytes
+  holds nothing (the upload or copy did not finish): open the project from RECENT on the first screen and save it again.
 - Both devices see the same files once Drive has synced them. Several people can share a Drive folder the
   same way.
 

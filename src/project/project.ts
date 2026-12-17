@@ -161,6 +161,8 @@ function readHit(v: unknown): Hit {
 }
 
 export async function decodeProject(bytes: Uint8Array): Promise<Project> {
+  // A cloud drive can keep the name of a file whose contents never arrived.
+  if (bytes.length === 0) fail('the file is empty (0 bytes): saving, copying or syncing it did not finish')
   let files: Map<string, Uint8Array>
   try {
     files = await readZip(bytes)

@@ -420,8 +420,11 @@
   main {
     max-width: var(--max-width);
     margin: 0 auto;
-    /* The screen is as tall as the window: the tracks scroll inside it, and the scenes and toolbar stay at the bottom. */
-    height: 100dvh;
+    /* The screen is as tall as the window: the tracks scroll inside it, and the scenes and toolbar stay at the bottom.
+       Fixed and opaque up to the top edge: without such a box there, iOS fades the top of the installed app. */
+    position: fixed;
+    inset: 0;
+    background: var(--bg);
     display: flex;
     flex-direction: column;
     gap: var(--gap);
