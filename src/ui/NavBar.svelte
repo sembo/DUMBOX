@@ -1,5 +1,6 @@
 <script lang="ts">
   import { studio } from '../app/studio.svelte'
+  import { percent } from './format'
   import Icon from './Icon.svelte'
 
   const inProject = $derived(studio.view === 'project')
@@ -8,6 +9,13 @@
     inProject ? studio.decks.filter((d) => d.id !== studio.deckId && d.playing && studio.heard(d)).length : 0,
   )
   const silenced = $derived(inProject && !studio.heard(studio.deck))
+  /** The MIX screen's tempo acts on this project too: why it sounds faster or slower (and higher or lower). */
+  const tempo = $derived.by(() => {
+    const deck = studio.deck
+    const role = studio.masterId === deck.id ? 'MASTER' : deck.synced ? 'SYNC' : ''
+    const change = percent(deck.rate)
+    return [role, change === '0.0%' ? '' : change].filter(Boolean).join(' ')
+  })
 </script>
 
 <!-- Where the screen is: TOP (every project), or inside one of them. -->
@@ -24,6 +32,7 @@
     <span class="sep">&gt;</span>
     <span class="file" aria-current="page">{studio.projectName ?? 'UNTITLED'}</span>
     <!-- Muted (or another is soloed) on the MIX screen: that is why nothing is heard. -->
+    {#if tempo}<span class="badge">{tempo}</span>{/if}
     {#if silenced}<span class="badge"><Icon name="mute" size={14} /> MUTED IN MIX</span>{/if}
     {#if others > 0}
       <span class="others" title="Other projects are playing"><Icon name="play" size={10} /> {others}</span>

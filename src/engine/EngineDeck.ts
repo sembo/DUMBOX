@@ -1,6 +1,6 @@
 // One project's sequencer on the audio thread, with a level of its own in the mix. Made by AudioEngine.createDeck.
 
-import { DEFAULT_VELOCITY, ROOT_NOTE, type EngineCommand, type EngineEvent, type Hit, type SceneId, type TrackId } from './types'
+import { DEFAULT_VELOCITY, ROOT_NOTE, type EngineCommand, type EngineEvent, type Hit, type SceneId, type SyncMode, type TrackId } from './types'
 
 type Listener = (ev: EngineEvent) => void
 
@@ -33,9 +33,17 @@ export class EngineDeck {
     this.listener = listener
   }
 
-  /** Heard in the mix or not (the MIX screen's Mute and Solo). */
-  setHeard(heard: boolean) {
-    this.level.gain.setTargetAtTime(heard ? 1 : 0, this.ctx.currentTime, FADE_SEC)
+  /** The project's level in the mix: 1 = as it is, 0 = not heard (the MIX screen's volume, Mute and Solo). */
+  setLevel(gain: number) {
+    this.level.gain.setTargetAtTime(gain, this.ctx.currentTime, FADE_SEC)
+  }
+
+  setSync(mode: SyncMode) {
+    this.send({ type: 'setSync', mode })
+  }
+  /** The speed while master or on its own (1 = its own tempo). A synced deck takes the master's instead. */
+  setSpeed(speed: number) {
+    this.send({ type: 'setSpeed', speed })
   }
 
   /** Stop for good and free the node. */

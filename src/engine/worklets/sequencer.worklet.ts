@@ -10,6 +10,7 @@ import {
   type EngineEvent,
   type Hit,
   type SceneId,
+  type SyncMode,
   type TrackId,
 } from '../types'
 import { envelopeLevel, isFlat, NO_ENVELOPE, type Envelope } from '../dsp/envelope'
@@ -26,6 +27,45 @@ const MIN_TAPPED_LOOP_SEC = 0.05
 
 /** Notes of one track that can sound at once. */
 const MAX_VOICES = 8
+
+/** Room for the frames one block reads at the fastest speed. */
+const MAX_NATIVE_FRAMES = 1024
+
+/** A locked deck that has drifted further than this from the clock is put back. */
+const DRIFT_FRAMES = 4
+
+/**
+ * The tempo of the MIX screen, shared by every sequencer: they all run on the audio thread in one global scope, so
+ * the decks that follow read it with no delay. Its bar is one pass of the master's base; the master sets how long
+ * that is and how fast it plays. Its position counts bars and never jumps while a locked deck is playing.
+ */
+const clock = {
+  /** The frame at which `bars` was the position. */
+  at: 0,
+  bars: 0,
+  /** Length of the master's bar at its own tempo, in frames. 0 until there has been a master. */
+  barFrames: 0,
+  /** Speed of the master: 1 = its own tempo. */
+  speed: 1,
+  position(frame: number): number {
+    return this.barFrames > 0 ? this.bars + ((frame - this.at) * this.speed) / this.barFrames : this.bars
+  },
+  set(barFrames: number, speed: number) {
+    if (barFrames === this.barFrames && speed === this.speed) return
+    this.bars = this.position(currentFrame)
+    this.at = currentFrame
+    this.barFrames = barFrames
+    this.speed = speed
+  },
+  /** Move the position, when there is nobody to disturb. */
+  seek(bars: number) {
+    this.bars = bars
+    this.at = currentFrame
+  },
+}
+
+/** Every sequencer alive, to see whether anything is playing on the clock. */
+const peers = new Set<SequencerProcessor>()
 
 /** One sounding note: a read position in the sample (fractional, since other pitches step by other amounts). */
 interface Voice {
@@ -92,12 +132,30 @@ class SequencerProcessor extends AudioWorkletProcessor {
   private metroOn = false
   /** The project was removed: let the node go. */
   private disposed = false
+  /** MIX: free running, setting the tempo, or following it. */
+  mode: SyncMode = 'off'
+  /** Speed while free running (kept when sync is switched off), and as the master. */
+  private speed = 1
+  /** Native frames read per output frame now. Above 1 is faster and higher, like a record. */
+  private rate = 1
+  private sentRate = 1
+  /** Where between two native frames the next output frame falls, and the two frames before it. */
+  private phase = 0
+  private last = [0, 0, 0, 0]
+  private music = new Float32Array(MAX_NATIVE_FRAMES + 2)
+  private clicks = new Float32Array(MAX_NATIVE_FRAMES + 2)
+  /** How to get onto the clock at the next block: from stopped, from where it is, or by moving the clock to it. */
+  private pending: 'join' | 'align' | 'lead' | null = null
+  /** Bars of this deck between the clock's position and its own, and the octave that was worked out for. */
+  private offset = 0
+  private octave = 0
   /** The own clock used while the loop is stopped: frames until the next click, the beat of the bar it is, and where the click being played has got to (-1: none). */
   private clickPos = -1
   private clickAccent = false
 
   constructor() {
     super()
+    peers.add(this)
     this.port.onmessage = (e: MessageEvent<EngineCommand>) => this.handle(e.data)
   }
 
@@ -131,6 +189,16 @@ class SequencerProcessor extends AudioWorkletProcessor {
     return this.scene.tracks
   }
 
+  private get othersOnClock(): boolean {
+    for (const p of peers) if (p !== this && p.mode !== 'off' && p.playing && p.base) return true
+    return false
+  }
+
+  /** Something moved this deck's loop: get back onto the clock. */
+  private relock() {
+    if (this.mode !== 'off' && this.playing) this.pending = this.othersOnClock ? 'align' : 'lead'
+  }
+
   private track(id: TrackId, scene: SceneState = this.scene): TrackState {
     let t = scene.tracks.get(id)
     if (!t) {
@@ -153,6 +221,7 @@ class SequencerProcessor extends AudioWorkletProcessor {
         if (sc === this.scene) {
           if (this.loopLen > 0) this.playhead %= this.loopLen
           else this.playhead = 0
+          this.relock()
         }
         break
       }
@@ -162,6 +231,7 @@ class SequencerProcessor extends AudioWorkletProcessor {
         if (sc === this.scene) {
           if (this.loopLen > 0) this.playhead %= this.loopLen
           else this.playhead = 0
+          this.relock()
         }
         break
       }
@@ -178,7 +248,7 @@ class SequencerProcessor extends AudioWorkletProcessor {
           t.placing.delete(cmd.note)
           const hit = t.hits.find((h) => h.at === placing.at && h.note === cmd.note && h.len === undefined)
           if (hit && this.loopLen > 1) {
-            hit.len = Math.min(this.loopLen - 1, Math.max(1, Math.round(currentFrame - placing.from)))
+            hit.len = Math.min(this.loopLen - 1, Math.max(1, Math.round((currentFrame - placing.from) * this.rate)))
             this.send({ type: 'hits', scene: this.activeId, id: cmd.id, hits: t.hits.slice() })
           }
         }
@@ -205,6 +275,11 @@ class SequencerProcessor extends AudioWorkletProcessor {
         this.playhead = 0
         this.tapElapsed = null
         this.auditionId = null
+        this.mode = 'off'
+        this.pending = null
+        this.speed = 1
+        this.rate = 1
+        this.phase = 0
         break
       case 'removeScene':
         if (cmd.scene !== this.activeId) this.scenes.delete(cmd.scene)
@@ -225,7 +300,23 @@ class SequencerProcessor extends AudioWorkletProcessor {
         this.selectScene(cmd.scene)
         break
       case 'play':
-        if (this.loopLen > 0) this.playing = true
+        if (this.loopLen > 0 && !this.playing) {
+          if (this.mode !== 'off') this.pending = this.othersOnClock ? 'join' : 'lead'
+          this.playing = true
+        }
+        break
+      case 'setSync':
+        // Free running carries on at the speed it had, so nothing changes by itself.
+        if (cmd.mode !== 'synced') this.speed = this.rate
+        this.mode = cmd.mode
+        this.pending = null
+        if (cmd.mode === 'master' && this.base) clock.set(this.base.length, this.speed)
+        this.relock()
+        break
+      case 'setSpeed':
+        this.speed = cmd.speed
+        // Also while the master's scene is empty: the others go on following.
+        if (this.mode === 'master') clock.set(this.base?.length ?? clock.barFrames, this.speed)
         break
       case 'setMetronome':
         this.metroOn = cmd.on
@@ -233,6 +324,8 @@ class SequencerProcessor extends AudioWorkletProcessor {
       case 'stop':
         this.playing = false
         this.playhead = 0
+        this.phase = 0
+        this.pending = null
         this.tapElapsed = null
         break
       case 'noteOn': {
@@ -241,7 +334,7 @@ class SequencerProcessor extends AudioWorkletProcessor {
         startVoice(t, cmd.note, cmd.velocity, cmd.live === true)
         if (t.audible || cmd.live) this.send({ type: 'fired', id: cmd.id })
         if (this.inputEnabled && this.playing && this.loopLen > 0) {
-          const at = mod(this.playhead - this.latency, this.loopLen)
+          const at = mod(Math.round(this.playhead - this.latency * this.rate), this.loopLen)
           t.hits.push({ at, note: cmd.note, vel: cmd.velocity })
           t.placing.set(cmd.note, { at, from: currentFrame })
           this.send({ type: 'hits', scene: this.activeId, id: cmd.id, hits: t.hits.slice() })
@@ -281,6 +374,7 @@ class SequencerProcessor extends AudioWorkletProcessor {
         this.reporting = false
         break
       case 'dispose':
+        peers.delete(this)
         this.disposed = true
         break
       case 'setLatency':
@@ -301,13 +395,14 @@ class SequencerProcessor extends AudioWorkletProcessor {
     for (const t of this.tracks.values()) t.voices = []
     const len = this.loopLen
     this.playhead = len > 0 ? this.playhead % len : 0
+    this.relock()
   }
 
   private tapBase() {
     const base = this.base
     if (!base || base.length === 0) return
     // Where the player heard the loop when tapping, counted from the first tap.
-    const heard = this.tapElapsed === null ? -1 : this.tapElapsed - this.latency
+    const heard = this.tapElapsed === null ? -1 : Math.round(this.tapElapsed - this.latency * this.rate)
     if (heard >= sampleRate * MIN_TAPPED_LOOP_SEC && heard < base.length) {
       // Cut right away so the new loop is in time; the main thread then sends the re-rendered buffer and hits.
       this.base = base.subarray(0, heard)
@@ -322,13 +417,104 @@ class SequencerProcessor extends AudioWorkletProcessor {
     this.playing = true
   }
 
+  /**
+   * The deck is rendered at its own speed by `renderNative`, and read from that at `rate`, so that everything in it
+   * (loop, hits, notes, envelopes) changes tempo and pitch together.
+   */
   process(_inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
-    const out = outputs[0]
-    const left = out[0]
+    const left = outputs[0]?.[0]
     if (!left) return true
+    const click = outputs[1]?.[0]
     const n = left.length
-    left.fill(0)
 
+    this.lock()
+    const rate = this.rate
+    const count = Math.min(MAX_NATIVE_FRAMES, Math.floor(this.phase + n * rate))
+    const { music, clicks, last } = this
+    music[0] = last[0]
+    music[1] = last[1]
+    clicks[0] = last[2]
+    clicks[1] = last[3]
+    music.fill(0, 2, count + 2)
+    clicks.fill(0, 2, count + 2)
+    this.renderNative(music.subarray(2, count + 2), clicks.subarray(2, count + 2), count)
+
+    for (let i = 0; i < n; i++) {
+      const pos = this.phase + i * rate
+      const at = Math.floor(pos)
+      const frac = pos - at
+      left[i] = music[at] + (music[at + 1] - music[at]) * frac
+      if (click) click[i] = clicks[at] + (clicks[at + 1] - clicks[at]) * frac
+    }
+    last[0] = music[count]
+    last[1] = music[count + 1]
+    last[2] = clicks[count]
+    last[3] = clicks[count + 1]
+    this.phase += n * rate - count
+
+    // Mono engine: copy to any further channels.
+    for (const output of outputs) for (let c = 1; c < output.length; c++) output[c].set(output[0])
+
+    this.reportPosition()
+    this.reportLoop()
+    this.reportRate()
+    return !this.disposed
+  }
+
+  /** The speed for this block, and for a deck on the clock, its place in the loop. */
+  private lock() {
+    if (this.mode === 'off') {
+      this.rate = this.speed
+      return
+    }
+    const base = this.base
+    // While a tap in the base editor is awaited, the loop is the player's: it gets back onto the clock afterwards.
+    if (!base || this.tapElapsed !== null) {
+      if (this.tapElapsed !== null) this.pending = this.othersOnClock ? 'align' : 'lead'
+      return
+    }
+    const master = this.mode === 'master'
+    if (master) clock.set(base.length, this.speed)
+    if (clock.barFrames <= 0) return
+    // Loops of very different lengths are matched at half or double time, whichever needs the smallest change.
+    const octave = master ? 0 : Math.round(Math.log2(base.length / clock.barFrames))
+    const span = 2 ** octave
+    this.rate = (base.length * clock.speed) / (clock.barFrames * span)
+    if (!this.playing) return
+
+    const actual = (this.playhead + this.phase) / base.length
+    let how = this.pending
+    if (!how && octave !== this.octave) how = 'align'
+    this.pending = null
+    this.octave = octave
+    if (how === 'lead') {
+      clock.seek(actual * span)
+      this.offset = 0
+      return
+    }
+    const bars = clock.position(currentFrame) / span
+    // The bars line up on whichever of the two is shorter.
+    const unit = Math.min(1, 1 / span)
+    if (how === 'join') this.offset = -Math.floor(bars / unit) * unit
+    else if (how === 'align') this.offset = Math.round((actual - bars) / unit) * unit
+
+    const target = bars + this.offset
+    const repeats = this.scene.repeats
+    let error = mod(target - actual, repeats)
+    if (error > repeats / 2) error -= repeats
+    if (how === 'join' || Math.abs(error * base.length) > DRIFT_FRAMES) {
+      this.playhead = mod(Math.round(target * base.length - this.phase), this.loopLen)
+    }
+  }
+
+  private reportRate() {
+    if (Math.abs(this.rate - this.sentRate) < 1e-6) return
+    this.sentRate = this.rate
+    this.send({ type: 'rate', rate: this.rate })
+  }
+
+  /** The next `n` frames of the deck at its own speed. */
+  private renderNative(left: Float32Array, click: Float32Array, n: number) {
     const len = this.loopLen
     const running = this.playing && len > 0
     const start = this.playhead
@@ -348,7 +534,7 @@ class SequencerProcessor extends AudioWorkletProcessor {
       if (running) {
         if (t.deleting) {
           // Remove what the player is hearing now: the window shifted back by the latency.
-          const from = mod(start - this.latency, len)
+          const from = mod(Math.round(start - this.latency * this.rate), len)
           const before = t.hits.length
           t.hits = t.hits.filter((h) => windowOffset(h.at, from, n, len) < 0)
           if (t.hits.length !== before) this.send({ type: 'hits', scene: this.activeId, id, hits: t.hits.slice() })
@@ -375,22 +561,12 @@ class SequencerProcessor extends AudioWorkletProcessor {
 
     this.renderAudition(left, n)
     // The click has an output of its own, so that it stays out of the mix (and of LIVE).
-    const click = outputs[1]?.[0]
-    if (click) {
-      click.fill(0)
-      this.renderMetronome(click, n, start, running)
-    }
-
-    // Mono engine: copy to any further channels.
-    for (const output of outputs) for (let c = 1; c < output.length; c++) output[c].set(output[0])
+    this.renderMetronome(click, n, start, running)
 
     if (running) {
       this.playhead = (start + n) % len
       if (this.tapElapsed !== null) this.tapElapsed += n
     }
-    this.reportPosition()
-    this.reportLoop()
-    return !this.disposed
   }
 
   /**

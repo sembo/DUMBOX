@@ -32,16 +32,40 @@ play at once, each on its own loop.
 A project appears there as the BASE circle of the scene it is on, with its picture. The middle button plays and stops
 it (there is no Rec, and no − or +), the headphones and the speaker at 3 and 9 o'clock Solo and Mute the whole project,
 and the button at 12 o'clock goes into it. Nothing is recorded or edited on the MIX screen. Press and hold (or
-right-click) a circle, away from the buttons, for Remove from MIX. Mute and Solo there are not saved in the project.
+right-click) a circle, away from the buttons, for Remove from MIX; it asks first only if the project has changes that
+are not in its file. Mute and Solo there are not saved in the project.
 
-The **+** circle adds a project: one of the last 5 saved (one tap, no file dialog), **Open file…** (several can be chosen
-at once) or **New project**. Dropping `.dumbox` files on the MIX screen adds them too. **LIVE** at the lower right records
+The MIX screen holds up to 4 projects. The **+** circle, shown while there is room, opens the file dialog; several
+`.dumbox` files can be chosen at once. Dropping them on the screen adds them too. **LIVE** at the lower right records
 the whole mix.
 
 Going up or into a project does not stop anything. Inside a project the toolbar, the keys and the metronome act on that
 project only, and the top bar shows how many other projects are playing, or MUTED IN MIX if this one is silenced there.
-INPUT turns off when you leave a project, and TOP is unavailable while recording. The projects play independently: they
-are not matched in tempo or lined up to each other.
+INPUT turns off when you leave a project, and TOP is unavailable while recording. Without M and S the projects play
+independently: they are not matched in tempo or lined up to each other.
+
+### Master and Sync
+
+The button at 6 o'clock mixes the projects in time, taking one pass of each base loop as a bar of four beats.
+
+- **M** makes a project the master (amber). The buttons of the others turn into **S**. Pressing the master's M again
+  releases it, so that another can be chosen.
+- **S** switches Sync on (blue): the project takes the master's tempo and its beats are lined up with the master's. A
+  loop about half or double as long runs at half or double time, whichever changes its speed least. A synced project
+  that is started while another plays comes in at once, at the same place in the bar.
+
+### Volume and pitch
+
+Under each project are two sliders. Drag them up or down (a touch alone changes nothing); double-tap to go back.
+
+- **VOL**, on the left: the project's level in the mix, from silent to as recorded.
+- **Pitch**, on the right: the project's speed, up to 50% from its own tempo, with its BPM above and the change below.
+  The master's (amber) takes the synced projects with it. Theirs (blue) move along, showing the speed each one really
+  has, and cannot be moved by hand. A project that is not synced can be set freely.
+
+Speed works like a record: faster is also higher in pitch. Switching Sync off or releasing the master changes nothing
+by itself: each project goes on at the speed it had. Volume and speed are not saved in the project, and Mixdown exports
+at the original tempo.
 
 On the MIX screen: Space or Enter plays / stops the selected project, the arrows select, S / M Solo / Mute it, 1 – 9 mute
 a project by its place in the list, and E goes into it.

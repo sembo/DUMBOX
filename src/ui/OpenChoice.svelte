@@ -10,7 +10,9 @@
     <div class="box" role="dialog" aria-modal="true" aria-label="Open {name}">
       <span class="file">{name}</span>
       <button class="btn" onclick={() => studio.answerOpen('replace')}>REPLACE {deckLabel(studio.deck)}</button>
-      <button class="btn" onclick={() => studio.answerOpen('mix')}>ADD TO MIX</button>
+      <button class="btn" disabled={studio.mixFull} onclick={() => studio.answerOpen('mix')}>
+        {studio.mixFull ? 'MIX IS FULL' : 'ADD TO MIX'}
+      </button>
       <button class="btn cancel" onclick={() => studio.answerOpen(null)}>CANCEL</button>
     </div>
   </div>

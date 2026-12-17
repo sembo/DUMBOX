@@ -5,7 +5,7 @@
   import { BASE_ID } from './engine/types'
   import { doubleTap } from './ui/doubleTap'
   import CameraCapture from './ui/CameraCapture.svelte'
-  import { clock } from './ui/clock'
+  import { clock } from './ui/format'
   import ContextMenu from './ui/ContextMenu.svelte'
   import Editor from './ui/Editor.svelte'
   import Icon from './ui/Icon.svelte'

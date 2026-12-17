@@ -72,6 +72,8 @@ export interface Deck {
   id: string
   /** File name (no folders) of the project opened or saved last. Null for a new one. */
   name: string | null
+  /** What that file holds (see fingerprint), to tell whether anything has been changed since. */
+  saved: string | null
   scenes: Scene[]
   /** The scene being played and edited. */
   sceneId: SceneId
@@ -83,11 +85,23 @@ export interface Deck {
   /** The MIX screen's Mute and Solo of the whole project. They are not saved in it. */
   mute: boolean
   solo: boolean
+  /** MIX: level of the volume fader, 0..1. */
+  volume: number
+  /** MIX: following the master's tempo. */
+  synced: boolean
+  /** The speed it plays at: 1 = its own tempo. */
+  rate: number
   nextNumber: number
   nextScene: number
   /** Its sequencer, once the audio has started. */
   out: EngineDeck | null
 }
+
+/** Projects the MIX screen holds. */
+export const MAX_DECKS = 4
+
+/** How far a PITCH fader goes either way from a project's own tempo (0.5 = ±50%). */
+export const TEMPO_RANGE = 0.5
 
 const MAX_NAME_LENGTH = 16
 
@@ -131,6 +145,8 @@ class Studio {
   deckId = $state('d1')
   /** MIX: every project side by side (TOP). Otherwise inside one project. */
   view = $state<'mix' | 'project'>('project')
+  /** MIX: the project whose tempo the others can follow. */
+  masterId = $state<string | null>(null)
   /** A project file has been read, and the player is asked where it goes. */
   openChoice = $state.raw<{ name: string; project: Project } | null>(null)
   /** Input mode: hits are placed on the loop only while this is on. Off = practice. */
@@ -337,6 +353,8 @@ class Studio {
       setTimeout(() => {
         deck.loopPosition = ev.progress
       }, delay)
+    } else if (ev.type === 'rate') {
+      deck.rate = ev.rate
     } else if (ev.type === 'loopEnd') {
       const sc = sceneById(deck, ev.scene)
       const s = sc?.tracks[0].sample
@@ -535,17 +553,86 @@ class Studio {
     this.syncHeard()
   }
 
-  /** Whether the MIX screen's Mute and Solo let a project be heard. */
+  /** The MIX screen's volume fader, 0..1. */
+  setVolume(id: string, volume: number) {
+    const deck = this.decks.find((d) => d.id === id)
+    if (!deck) return
+    deck.volume = Math.min(1, Math.max(0, volume))
+    this.syncHeard()
+  }
+
+  /** Whether the MIX screen's volume, Mute and Solo let a project be heard. */
   heard(deck: Deck): boolean {
-    return !deck.mute && (!this.decks.some((d) => d.solo) || deck.solo)
+    return !deck.mute && deck.volume > 0 && (!this.decks.some((d) => d.solo) || deck.solo)
   }
 
   private syncHeard() {
-    for (const deck of this.decks) deck.out?.setHeard(this.heard(deck))
+    // The square of the fader's position: the middle of its travel is then heard as about half as loud.
+    for (const deck of this.decks) deck.out?.setLevel(this.heard(deck) ? deck.volume ** 2 : 0)
   }
 
-  /** A new project at the end of the MIX screen. */
-  private addDeck(): Deck {
+  get master(): Deck | null {
+    return this.decks.find((d) => d.id === this.masterId) ?? null
+  }
+
+  get mixFull(): boolean {
+    return this.decks.length >= MAX_DECKS
+  }
+
+  /** M: make a project the master, or stop being it (which switches every Sync off). Nothing changes speed by itself. */
+  toggleMaster(id: string) {
+    const deck = this.decks.find((d) => d.id === id)
+    if (!deck?.out) return
+    if (this.masterId === id) this.releaseMaster()
+    else if (this.masterId === null && hasBaseNow(deck)) {
+      this.masterId = id
+      deck.out.setSync('master')
+    }
+  }
+
+  private releaseMaster() {
+    const master = this.master
+    this.masterId = null
+    master?.out?.setSync('off')
+    for (const deck of this.decks) {
+      if (!deck.synced) continue
+      deck.synced = false
+      deck.out?.setSync('off')
+    }
+  }
+
+  /** S: follow the master's tempo and beats, or go on alone at the speed reached. */
+  toggleSync(id: string) {
+    const deck = this.decks.find((d) => d.id === id)
+    if (!deck?.out || this.masterId === null || this.masterId === id) return
+    deck.synced = !deck.synced
+    deck.out.setSync(deck.synced ? 'synced' : 'off')
+  }
+
+  /**
+   * A project's PITCH fader: its speed, around its own tempo. The master's takes the synced ones with it; theirs
+   * cannot be moved.
+   */
+  setSpeed(id: string, rate: number) {
+    const deck = this.decks.find((d) => d.id === id)
+    if (!deck?.out || deck.synced) return
+    deck.rate = Math.min(1 + TEMPO_RANGE, Math.max(1 - TEMPO_RANGE, rate))
+    deck.out.setSpeed(deck.rate)
+  }
+
+  /** A project's tempo as it plays, taking its base loop as four beats (as the metronome does). Null without one. */
+  bpm(deck: Deck): number | null {
+    const sc = sceneById(deck, deck.sceneId)
+    const sample = sc?.tracks[0].sample
+    return sc && sample ? (60 * 4 * sample.sampleRate * deck.rate) / this.loopFrames(sc) : null
+  }
+
+  /** A new project at the end of the MIX screen, or null if it is full. */
+  private addDeck(): Deck | null {
+    if (this.mixFull) {
+      this.error = `MIX holds up to ${MAX_DECKS} projects`
+      return null
+    }
     const id = `d${this.nextDeck++}`
     this.decks.push(newDeck(id))
     // The one in the list, not the plain object: changes to it must be seen.
@@ -555,19 +642,15 @@ class Studio {
     return deck
   }
 
-  /** The MIX screen's + menu: an empty project, and go into it. */
-  newInMix() {
-    if (!this.engine) return
-    this.enterDeck(this.addDeck().id)
-  }
-
   /** Take a project off the MIX screen. */
   removeDeck(id: string) {
     const index = this.decks.findIndex((d) => d.id === id)
     if (index < 0 || this.recordingId) return
     const deck = this.decks[index]
-    // Ask first if there is something to lose: there is no undo.
-    if (!isEmptyDeck(deck) && !confirm(`Remove ${deckLabel(deck)} from MIX? Anything not saved will be lost.`)) return
+    // Ask first if there is something to lose: there is no undo. A project as it was opened or saved is in its file.
+    const unsaved = !isEmptyDeck(deck) && fingerprint(deck) !== deck.saved
+    if (unsaved && !confirm(`Remove ${deckLabel(deck)} from MIX? Anything not saved will be lost.`)) return
+    if (this.masterId === id) this.releaseMaster()
     deck.out?.dispose()
     this.decks.splice(index, 1)
     // There is always one.
@@ -968,10 +1051,13 @@ class Studio {
     const name = `DUMBOX ${this.stamp()}.dumbox`
     try {
       const bytes = encodeProject(this.exportProject(deck))
+      // Of what is written: the player may go on while the file dialog is open.
+      const written = fingerprint(deck)
       let handle: FileHandle | undefined
       const saved = await saveFile(bytes, name, PROJECT_FILE, (h) => (handle = h))
       if (saved) {
         deck.name = saved
+        deck.saved = written
         this.showNotice(`Saved ${saved}`)
         void this.rememberProject(saved, bytes, handle)
       }
@@ -1173,21 +1259,11 @@ class Studio {
     for (const file of files) {
       const project = await this.readProject(file)
       if (!project) continue
-      this.addLoaded(file.name, project)
+      // Full: the rest are left out, and the message says why.
+      if (!this.addLoaded(file.name, project)) break
       added = true
     }
     return added
-  }
-
-  /** The MIX screen's + menu: a project from the recent list. Call from a tap. */
-  async addRecentToMix(name: string) {
-    let file: File | null = null
-    try {
-      file = await readRecent(name)
-    } catch (e) {
-      this.error = `Could not open ${name}: ${e instanceof Error ? e.message : e}`
-    }
-    if (file) await this.addToMix([file])
   }
 
   /** Read a project file, at the engine's sample rate. Reports the problem and returns null if it cannot be opened. */
@@ -1218,11 +1294,13 @@ class Studio {
   }
 
   /** Put a project on the MIX screen and select it. An untouched new project, alone there, makes way for it. */
-  private addLoaded(name: string, project: Project) {
+  private addLoaded(name: string, project: Project): boolean {
     const deck = this.decks.length === 1 && isBlankDeck(this.decks[0]) ? this.decks[0] : this.addDeck()
+    if (!deck) return false
     this.loadInto(deck, name, project)
     if (this.view === 'mix') this.deckId = deck.id
     this.showNotice(`Added ${name} to MIX`)
+    return true
   }
 
   /** A project saved at another sample rate: convert its recordings, and the frame positions that go with them. */
@@ -1258,6 +1336,10 @@ class Studio {
   private loadInto(deck: Deck, name: string, project: Project) {
     const out = deck.out!
     this.stopDeck(deck)
+    // A new project starts at its own tempo, on its own.
+    if (this.masterId === deck.id) this.releaseMaster()
+    deck.synced = false
+    deck.rate = 1
     out.reset()
     for (const [key, [deckId]] of this.pendingPush) if (deckId === deck.id) this.pendingPush.delete(key)
 
@@ -1287,6 +1369,7 @@ class Studio {
       this.pushAudible(deck, sc)
     }
     out.selectScene(deck.sceneId)
+    deck.saved = fingerprint(deck)
   }
 
   private showNotice(message: string) {
@@ -1645,6 +1728,27 @@ function isEmptyDeck(deck: Deck): boolean {
   return deck.scenes.every((sc) => sc.tracks.every((t) => !t.sample))
 }
 
+const arrayIds = new WeakMap<object, number>()
+let nextArrayId = 1
+
+/**
+ * Everything of a project that is saved in its file, as a string to compare. Which scene and track are selected is
+ * left out: looking around is not a change. Recordings are compared by identity, as they are never written over.
+ */
+function fingerprint(deck: Deck): string {
+  const scenes = deck.scenes.map((sc) => [
+    sc.id,
+    sc.repeats,
+    sc.tracks.map((t) => [t.id, t.name, t.mute, t.solo, t.icon, t.hits, t.sample]),
+  ])
+  return JSON.stringify(scenes, (_, value: unknown) => {
+    if (!ArrayBuffer.isView(value)) return value
+    let id = arrayIds.get(value)
+    if (id === undefined) arrayIds.set(value, (id = nextArrayId++))
+    return id
+  })
+}
+
 /** A new project nobody has put anything in: another one can take its place without asking. */
 function isBlankDeck(deck: Deck): boolean {
   return deck.name === null && deck.scenes.length === 1 && deck.scenes[0].tracks.length === 1 && isEmptyDeck(deck)
@@ -1659,6 +1763,7 @@ function newDeck(id: string): Deck {
   return {
     id,
     name: null,
+    saved: null,
     scenes: [newScene(INITIAL_SCENE)],
     sceneId: INITIAL_SCENE,
     playing: false,
@@ -1666,6 +1771,9 @@ function newDeck(id: string): Deck {
     flashes: {},
     mute: false,
     solo: false,
+    volume: 1,
+    synced: false,
+    rate: 1,
     nextNumber: 1,
     nextScene: 2,
     out: null,

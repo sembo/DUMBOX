@@ -84,6 +84,12 @@ export interface SampleData {
   fx: FxParams
 }
 
+/**
+ * A deck's part in the MIX screen's tempo: its own (off), the one the others follow (master), or following the master
+ * (synced) with its beats in line with the master's.
+ */
+export type SyncMode = 'off' | 'master' | 'synced'
+
 /** Messages from the main thread to the sequencer worklet. */
 export type EngineCommand =
   | { type: 'setBase'; scene: SceneId; buffer: Float32Array | null }
@@ -127,6 +133,10 @@ export type EngineCommand =
    * the loop ends at the point the player heard, and restarts.
    */
   | { type: 'tapBase' }
+  /** Switching sync off, or giving up being master, keeps the speed the deck has. */
+  | { type: 'setSync'; mode: SyncMode }
+  /** The speed of the master, or of a deck on its own: 1 = its own tempo, above 1 faster (and higher). */
+  | { type: 'setSpeed'; speed: number }
   /** The sequencer is no longer needed. */
   | { type: 'dispose' }
   /** Report the playback position of one track (the one being edited), or of none. */
@@ -142,5 +152,7 @@ export type EngineEvent =
   | { type: 'position'; id: TrackId; progress: number | null }
   /** Where the loop is, 0..1 through the base loop, about 60 times a second while it plays. null = stopped or no base. */
   | { type: 'loop'; progress: number | null }
+  /** The speed the deck plays at has changed. */
+  | { type: 'rate'; rate: number }
   /** A tap shortened the base loop to this many frames of the rendered loop. */
   | { type: 'loopEnd'; scene: SceneId; frames: number }
