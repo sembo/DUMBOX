@@ -4,9 +4,10 @@ import { AAC_PRIMING_FRAMES, extractAac, looksLikeVideo } from '../project/mp4au
 import sequencerUrl from './worklets/sequencer.worklet.ts?worker&url'
 import recorderUrl from './worklets/recorder.worklet.ts?worker&url'
 import { listAudioDevices, type AudioDevices } from './devices'
-import { DEFAULT_VELOCITY, ROOT_NOTE, type EngineCommand, type EngineEvent, type Hit, type SceneId, type TrackId } from './types'
+import { EngineDeck } from './EngineDeck'
 
-type Listener = (ev: EngineEvent) => void
+/** The captured output, piece by piece in order; null once capturing has stopped and every piece has been sent. */
+type CaptureListener = (frames: Float32Array | null) => void
 
 // Safari's Audio Session API (iOS 17+). Lets playback ignore the silent switch.
 type AudioSessionType = 'playback' | 'play-and-record' | 'auto'
@@ -32,7 +33,9 @@ export class AudioEngine {
   readonly sampleRate: number
   /** Extra latency compensation set by the player, in ms (touch input delay etc.). */
   private userOffsetMs = 0
-  private listeners = new Set<Listener>()
+  /** One sequencer per project that is loaded. They share this context, so they stay in time with each other. */
+  private decks = new Set<EngineDeck>()
+  private captureListener: CaptureListener | null = null
   private stream: MediaStream | null = null
   private micSource: MediaStreamAudioSourceNode | null = null
   private chunks: Float32Array[] = []
@@ -46,12 +49,15 @@ export class AudioEngine {
 
   private constructor(
     private readonly ctx: AudioContext,
-    private readonly sequencer: AudioWorkletNode,
     private readonly recorder: AudioWorkletNode,
+    /** Where every deck's music is summed. */
+    private readonly master: GainNode,
+    /** A second recorder, listening to the mix (LIVE). */
+    private readonly tap: AudioWorkletNode,
   ) {
     this.sampleRate = ctx.sampleRate
-    sequencer.port.onmessage = (e: MessageEvent<EngineEvent>) => {
-      for (const l of this.listeners) l(e.data)
+    tap.port.onmessage = (e: MessageEvent<Float32Array | 'done'>) => {
+      this.captureListener?.(e.data === 'done' ? null : e.data)
     }
     recorder.port.onmessage = (e: MessageEvent<Float32Array | 'done'>) => {
       if (e.data === 'done') {
@@ -61,7 +67,6 @@ export class AudioEngine {
         this.chunks.push(e.data)
       }
     }
-    this.sendLatency()
   }
 
   /** Must be called from a user gesture (tap/click) so the browser allows audio. */
@@ -70,97 +75,39 @@ export class AudioEngine {
     const ctx = new AudioContext({ latencyHint: 'interactive' })
     await ctx.audioWorklet.addModule(sequencerUrl)
     await ctx.audioWorklet.addModule(recorderUrl)
-    const sequencer = new AudioWorkletNode(ctx, 'dumbox-sequencer', {
-      numberOfInputs: 0,
-      numberOfOutputs: 1,
-      outputChannelCount: [2],
-    })
-    sequencer.connect(ctx.destination)
-    const recorder = new AudioWorkletNode(ctx, 'dumbox-recorder', {
-      numberOfInputs: 1,
-      numberOfOutputs: 1,
-      outputChannelCount: [1],
-    })
-    // Keep the recorder pulled by the graph without making it audible.
+    // Keep the recorders pulled by the graph without making them audible.
     const silent = ctx.createGain()
     silent.gain.value = 0
-    recorder.connect(silent).connect(ctx.destination)
+    silent.connect(ctx.destination)
+    const recorderNode = () => {
+      const node = new AudioWorkletNode(ctx, 'dumbox-recorder', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] })
+      node.connect(silent)
+      return node
+    }
+    const master = ctx.createGain()
+    master.connect(ctx.destination)
+    const tap = recorderNode()
+    master.connect(tap)
     await ctx.resume()
-    return new AudioEngine(ctx, sequencer, recorder)
+    return new AudioEngine(ctx, recorderNode(), master, tap)
   }
 
-  on(listener: Listener): () => void {
-    this.listeners.add(listener)
-    return () => this.listeners.delete(listener)
+  // --- Decks ---------------------------------------------------------------
+
+  /** A new, empty sequencer of its own for one project. */
+  createDeck(): EngineDeck {
+    const deck: EngineDeck = new EngineDeck(this.ctx, this.master, () => this.decks.delete(deck))
+    this.decks.add(deck)
+    deck.setLatency(this.latencyFrames)
+    return deck
   }
 
-  private send(cmd: EngineCommand, transfer: Transferable[] = []) {
-    this.sequencer.port.postMessage(cmd, transfer)
-  }
-
-  // --- Sequencer ---------------------------------------------------------
-
-  setBase(scene: SceneId, buffer: Float32Array | null) {
-    this.send({ type: 'setBase', scene, buffer })
-  }
-  setSample(scene: SceneId, id: TrackId, buffer: Float32Array | null) {
-    this.send({ type: 'setSample', scene, id, buffer })
-  }
-  setHits(scene: SceneId, id: TrackId, hits: Hit[]) {
-    this.send({ type: 'setHits', scene, id, hits })
-  }
-  setEnvelope(scene: SceneId, id: TrackId, e: { attack: number; decay: number; sustain: number; release: number }) {
-    this.send({ type: 'setEnvelope', scene, id, ...e })
-  }
-  noteOff(id: TrackId, note: number) {
-    this.send({ type: 'noteOff', id, note })
-  }
-  /** Capture what the engine plays (the click excluded) until `capture(false)`. The pieces arrive as events. */
+  /** Capture what the decks play (the clicks excluded) until `capture(false)`. */
   capture(on: boolean) {
-    this.send({ type: 'capture', on })
+    this.tap.port.postMessage(on ? 'start' : 'stop')
   }
-  removeTrack(scene: SceneId, id: TrackId) {
-    this.send({ type: 'removeTrack', scene, id })
-  }
-  reset() {
-    this.send({ type: 'reset' })
-  }
-  removeScene(scene: SceneId) {
-    this.send({ type: 'removeScene', scene })
-  }
-  dupScene(from: SceneId, to: SceneId) {
-    this.send({ type: 'dupScene', from, to })
-  }
-  selectScene(scene: SceneId) {
-    this.send({ type: 'selectScene', scene })
-  }
-  setRepeats(scene: SceneId, repeats: number) {
-    this.send({ type: 'setRepeats', scene, repeats })
-  }
-  play() {
-    this.send({ type: 'play' })
-  }
-  stop() {
-    this.send({ type: 'stop' })
-  }
-  noteOn(id: TrackId, note: number, velocity: number, live = false) {
-    this.send({ type: 'noteOn', id, note, velocity, live })
-  }
-  /** A hit with no note of its own (a button): the sample at its own pitch, full volume. Played live, like a key. */
-  trigger(id: TrackId) {
-    this.noteOn(id, ROOT_NOTE, DEFAULT_VELOCITY, true)
-  }
-  setInput(enabled: boolean) {
-    this.send({ type: 'setInput', enabled })
-  }
-  deleteStart(id: TrackId) {
-    this.send({ type: 'deleteStart', id })
-  }
-  deleteEnd(id: TrackId) {
-    this.send({ type: 'deleteEnd', id })
-  }
-  setAudible(scene: SceneId, audible: Record<TrackId, boolean>) {
-    this.send({ type: 'setAudible', scene, audible })
+  onCapture(listener: CaptureListener) {
+    this.captureListener = listener
   }
 
   /** 'running' when audio is being processed; anything else means nothing can be recorded or heard. */
@@ -224,27 +171,6 @@ export class AudioEngine {
     return (await offline.startRendering()).getChannelData(0).slice()
   }
 
-  // --- Editor ------------------------------------------------------------
-
-  audition(id: TrackId) {
-    this.send({ type: 'audition', id })
-  }
-  stopAudition() {
-    this.send({ type: 'stopAudition' })
-  }
-  tapBase() {
-    this.send({ type: 'tapBase' })
-  }
-  watch(id: TrackId | null) {
-    this.send({ type: 'watch', id })
-  }
-
-  // --- Metronome ---------------------------------------------------------
-
-  setMetronome(on: boolean) {
-    this.send({ type: 'setMetronome', on })
-  }
-
   // --- Latency -----------------------------------------------------------
 
   /** Time from the engine producing a sound to the player hearing it, in ms. */
@@ -258,9 +184,11 @@ export class AudioEngine {
     this.userOffsetMs = ms
     this.sendLatency()
   }
+  private get latencyFrames(): number {
+    return (Math.max(0, this.outputLatencyMs + this.userOffsetMs) / 1000) * this.sampleRate
+  }
   private sendLatency() {
-    const ms = Math.max(0, this.outputLatencyMs + this.userOffsetMs)
-    this.send({ type: 'setLatency', frames: (ms / 1000) * this.sampleRate })
+    for (const deck of this.decks) deck.setLatency(this.latencyFrames)
   }
 
   // --- Recording ---------------------------------------------------------

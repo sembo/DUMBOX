@@ -5,16 +5,20 @@
   import { BASE_ID } from './engine/types'
   import { doubleTap } from './ui/doubleTap'
   import CameraCapture from './ui/CameraCapture.svelte'
+  import { clock } from './ui/clock'
   import ContextMenu from './ui/ContextMenu.svelte'
   import Editor from './ui/Editor.svelte'
   import Icon from './ui/Icon.svelte'
   import Keyboard from './ui/Keyboard.svelte'
+  import MixScreen from './ui/MixScreen.svelte'
+  import NavBar from './ui/NavBar.svelte'
+  import OpenChoice from './ui/OpenChoice.svelte'
   import { LONG_PRESS_MS } from './ui/recPress'
   import TrackPanel from './ui/TrackPanel.svelte'
 
-  // The window's title: the name of the project file opened or saved last.
+  // The window's title: the file name of the project the screen is inside.
   $effect(() => {
-    document.title = studio.projectName ?? 'DUMBOX'
+    document.title = (studio.view === 'project' ? studio.projectName : null) ?? 'DUMBOX'
   })
 
   // The stack, bottom up: the base alone in the first row, then the tracks in rows, and the empty slot for the next track.
@@ -57,12 +61,6 @@
   function sceneContext(e: MouseEvent, id: string) {
     e.preventDefault()
     sceneMenu(e.currentTarget as HTMLElement, id)
-  }
-
-  /** 83 seconds as "1:23". */
-  function clock(seconds: number): string {
-    const s = Math.floor(seconds)
-    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
   }
 
   // Dropping audio files. A counter, because entering a child element fires leave for its parent.
@@ -123,209 +121,215 @@
   </div>
 {:else}
   <main>
-    <!-- The tracks, and the editor over them: the scenes, the toolbar and the keyboard below stay in reach. -->
-    <div class="tracks-area">
-      <!-- Tracks stack upward: the base sits at the bottom of the stack (just above the scenes), new tracks pile on top. -->
-      <div class="stack" bind:clientWidth={stackWidth}>
-        {#each rows as row, r (r)}
-          <div class="row" class:alone={r === 0} style:--columns={row.length}>
-            {#each row as cell (cell.track?.id ?? 'add')}
-              {#if cell.track}
-                <TrackPanel track={cell.track} />
-              {:else}
-                <!-- The space the next track will take. Appears once there is a base to build on. -->
-                <button class="next" aria-label="Add track" onclick={() => studio.addTrack()}>
-                  <Icon name="add" />
-                </button>
-              {/if}
-            {/each}
-          </div>
-        {/each}
+    <NavBar />
+    {#if studio.view === 'mix'}
+      <MixScreen />
+    {:else}
+      <!-- The tracks, and the editor over them: the scenes, the toolbar and the keyboard below stay in reach. -->
+      <div class="tracks-area">
+        <!-- Tracks stack upward: the base sits at the bottom of the stack (just above the scenes), new tracks pile on top. -->
+        <div class="stack" bind:clientWidth={stackWidth}>
+          {#each rows as row, r (r)}
+            <div class="row" class:alone={r === 0} style:--columns={row.length}>
+              {#each row as cell (cell.track?.id ?? 'add')}
+                {#if cell.track}
+                  <TrackPanel track={cell.track} />
+                {:else}
+                  <!-- The space the next track will take. Appears once there is a base to build on. -->
+                  <button class="next" aria-label="Add track" onclick={() => studio.addTrack()}>
+                    <Icon name="add" />
+                  </button>
+                {/if}
+              {/each}
+            </div>
+          {/each}
+        </div>
+        {#if studio.editing}
+          <Editor track={studio.editing} />
+        {/if}
       </div>
-      {#if studio.editing}
-        <Editor track={studio.editing} />
-      {/if}
-    </div>
-    {#if studio.settingsOpen}
-      <div class="settings">
-        <label>
-          <span>LATENCY</span>
-          <input
-            type="range"
-            min="-100"
-            max="200"
-            step="1"
-            value={studio.latencyOffsetMs}
-            oninput={(e) => studio.setLatencyOffset(e.currentTarget.valueAsNumber)}
-            use:doubleTap={() => studio.setLatencyOffset(0)}
-          />
-          <span class="value">{studio.latencyOffsetMs} ms</span>
-        </label>
-        <div class="midi">
-          <span>INPUT</span>
-          {#if !studio.devicesNamed}
-            <button class="btn" onclick={() => studio.allowDevices()}>SHOW MICROPHONES</button>
-          {:else}
-            <select
-              value={studio.inputId ?? ''}
-              aria-label="Microphone"
-              onchange={(e) => studio.chooseInput(e.currentTarget.value || null)}
-            >
-              <option value="">DEFAULT</option>
-              {#each studio.inputDevices as d (d.id)}
-                <option value={d.id}>{d.label}</option>
-              {/each}
-              {#if studio.inputId && !studio.inputDevices.some((d) => d.id === studio.inputId)}
-                <option value={studio.inputId}>(NOT CONNECTED)</option>
-              {/if}
-            </select>
-          {/if}
-        </div>
-        <div class="midi">
-          <span>OUTPUT</span>
-          {#if !studio.canChooseOutput}
-            <span class="status">CHOSEN BY THE SYSTEM IN THIS BROWSER</span>
-          {:else}
-            <select
-              value={studio.outputId ?? ''}
-              aria-label="Output"
-              onchange={(e) => studio.chooseOutput(e.currentTarget.value || null)}
-            >
-              <option value="">DEFAULT</option>
-              {#each studio.outputDevices as d (d.id)}
-                <option value={d.id}>{d.label}</option>
-              {/each}
-            </select>
-          {/if}
-        </div>
-        <div class="midi">
-          <span>MIDI</span>
-          {#if studio.midiState === 'ready'}
-            <span class="status">{studio.midiDevices.length ? studio.midiDevices.join(', ') : 'NO KEYBOARD FOUND'}</span>
+      {#if studio.settingsOpen}
+        <div class="settings">
+          <label>
+            <span>LATENCY</span>
+            <input
+              type="range"
+              min="-100"
+              max="200"
+              step="1"
+              value={studio.latencyOffsetMs}
+              oninput={(e) => studio.setLatencyOffset(e.currentTarget.valueAsNumber)}
+              use:doubleTap={() => studio.setLatencyOffset(0)}
+            />
+            <span class="value">{studio.latencyOffsetMs} ms</span>
+          </label>
+          <div class="midi">
+            <span>INPUT</span>
+            {#if !studio.devicesNamed}
+              <button class="btn" onclick={() => studio.allowDevices()}>SHOW MICROPHONES</button>
+            {:else}
+              <select
+                value={studio.inputId ?? ''}
+                aria-label="Microphone"
+                onchange={(e) => studio.chooseInput(e.currentTarget.value || null)}
+              >
+                <option value="">DEFAULT</option>
+                {#each studio.inputDevices as d (d.id)}
+                  <option value={d.id}>{d.label}</option>
+                {/each}
+                {#if studio.inputId && !studio.inputDevices.some((d) => d.id === studio.inputId)}
+                  <option value={studio.inputId}>(NOT CONNECTED)</option>
+                {/if}
+              </select>
+            {/if}
+          </div>
+          <div class="midi">
+            <span>OUTPUT</span>
+            {#if !studio.canChooseOutput}
+              <span class="status">CHOSEN BY THE SYSTEM IN THIS BROWSER</span>
+            {:else}
+              <select
+                value={studio.outputId ?? ''}
+                aria-label="Output"
+                onchange={(e) => studio.chooseOutput(e.currentTarget.value || null)}
+              >
+                <option value="">DEFAULT</option>
+                {#each studio.outputDevices as d (d.id)}
+                  <option value={d.id}>{d.label}</option>
+                {/each}
+              </select>
+            {/if}
+          </div>
+          <div class="midi">
+            <span>MIDI</span>
+            {#if studio.midiState === 'ready'}
+              <span class="status">{studio.midiDevices.length ? studio.midiDevices.join(', ') : 'NO KEYBOARD FOUND'}</span>
+              <span></span>
+              <span class="status last">{studio.midiLast ?? 'PLAY A KEY: IT SHOWS HERE'}</span>
+            {:else if studio.midiState === 'unsupported'}
+              <span class="status">NOT AVAILABLE IN THIS BROWSER</span>
+            {:else}
+              <button class="btn" disabled={studio.midiState === 'connecting'} onclick={() => studio.connectMidi()}>
+                {studio.midiState === 'denied' ? 'BLOCKED: TRY AGAIN' : 'CONNECT'}
+              </button>
+            {/if}
+          </div>
+          <div class="project">
+            <span>PROJECT</span>
+            <button class="btn" disabled={studio.isEmpty} onclick={() => studio.saveProject()}>SAVE</button>
+            <button class="btn" disabled={studio.recordingId !== null} onclick={() => studio.pickProject()}>OPEN</button>
+          </div>
+          <div class="project">
+            <span>EXPORT</span>
+            <button class="btn" disabled={!studio.hasBase} onclick={() => studio.exportMidi()}>MIDI</button>
+            <button class="btn" disabled={!studio.hasBase} onclick={() => studio.exportSamples()}>SAMPLES</button>
+          </div>
+          <div class="project">
             <span></span>
-            <span class="status last">{studio.midiLast ?? 'PLAY A KEY: IT SHOWS HERE'}</span>
-          {:else if studio.midiState === 'unsupported'}
-            <span class="status">NOT AVAILABLE IN THIS BROWSER</span>
-          {:else}
-            <button class="btn" disabled={studio.midiState === 'connecting'} onclick={() => studio.connectMidi()}>
-              {studio.midiState === 'denied' ? 'BLOCKED: TRY AGAIN' : 'CONNECT'}
+            <button class="btn" disabled={!studio.hasBase} onclick={() => studio.exportLoop()}>LOOP</button>
+            <button class="btn live" class:on={studio.liveRecording} aria-pressed={studio.liveRecording} disabled={!studio.hasBase && !studio.liveRecording} onclick={() => studio.toggleLive()}>
+              LIVE{studio.liveRecording ? ` ${clock(studio.liveSeconds)}` : ''}
             </button>
-          {/if}
+          </div>
         </div>
-        <div class="project">
-          <span>PROJECT</span>
-          <button class="btn" disabled={studio.isEmpty} onclick={() => studio.saveProject()}>SAVE</button>
-          <button class="btn" disabled={studio.recordingId !== null} onclick={() => studio.pickProject()}>OPEN</button>
-        </div>
-        <div class="project">
-          <span>EXPORT</span>
-          <button class="btn" disabled={!studio.hasBase} onclick={() => studio.exportMidi()}>MIDI</button>
-          <button class="btn" disabled={!studio.hasBase} onclick={() => studio.exportSamples()}>SAMPLES</button>
-        </div>
-        <div class="project">
-          <span></span>
-          <button class="btn" disabled={!studio.hasBase} onclick={() => studio.exportLoop()}>LOOP</button>
-          <button class="btn live" class:on={studio.liveRecording} aria-pressed={studio.liveRecording} disabled={!studio.hasBase} onclick={() => studio.toggleLive()}>
-            LIVE{studio.liveRecording ? ` ${clock(studio.liveSeconds)}` : ''}
+      {/if}
+
+      <!-- One button per scene. Pointer-down, so the switch lands the moment it is touched. -->
+      <div class="scenes" role="group" aria-label="Scenes">
+        {#each studio.scenes as scene, i (scene.id)}
+          <button
+            class="btn scene"
+            class:current={scene.id === studio.sceneId}
+            aria-pressed={scene.id === studio.sceneId}
+            disabled={studio.recordingId !== null}
+            onpointerdown={(e) => sceneDown(e, scene.id)}
+            onpointerup={sceneUp}
+            onpointercancel={sceneUp}
+            onpointerleave={sceneUp}
+            oncontextmenu={(e) => sceneContext(e, scene.id)}
+          >
+            {i + 1}
+          </button>
+        {/each}
+        <!-- Copy the current scene / add an empty one. Outlined, so they read as actions, not scenes. -->
+        <button
+          class="btn scene outlined"
+          aria-label="Duplicate scene"
+          disabled={!studio.hasBase || studio.recordingId !== null}
+          onclick={() => studio.duplicateScene()}
+        >
+          <Icon name="duplicate" size={18} />
+        </button>
+        <button
+          class="btn scene outlined"
+          aria-label="Add empty scene"
+          disabled={studio.recordingId !== null}
+          onclick={() => studio.addScene()}
+        >
+          <Icon name="add" size={18} />
+        </button>
+      </div>
+
+      <!-- The toolbar, at the bottom of the screen: play on the left, INPUT in the middle, the rest on the right. -->
+      <div class="toolbar">
+        <button
+          class="btn transport"
+          class:active={studio.playing}
+          aria-label={studio.playing ? 'Stop' : 'Play'}
+          disabled={!studio.hasBase}
+          onclick={() => studio.togglePlay()}
+        >
+          <Icon name={studio.playing ? 'stop' : 'play'} />
+        </button>
+        <!-- A bar, unlike the record dot: red on the usual button grey while off; when on, the button turns red and the bar white. -->
+        <button
+          class="btn input"
+          class:on={studio.inputOn}
+          aria-label="Input"
+          aria-pressed={studio.inputOn}
+          onclick={() => studio.toggleInput()}
+        >
+          <span class="bar"></span>
+        </button>
+        <div class="tools">
+          <button
+            class="btn tool"
+            class:on={studio.metronomeOn}
+            aria-label="Metronome"
+            aria-pressed={studio.metronomeOn}
+            disabled={!studio.hasBase}
+            onclick={() => studio.toggleMetronome()}
+          >
+            <Icon name="metronome" size={20} />
+          </button>
+          <button
+            class="btn tool"
+            class:on={studio.keyboardOpen}
+            aria-label="Keyboard"
+            aria-pressed={studio.keyboardOpen}
+            onclick={() => studio.toggleKeyboard()}
+          >
+            <Icon name="keyboard" size={20} />
+          </button>
+          <button class="btn icon" class:active={studio.settingsOpen} aria-label="Settings" onclick={() => studio.toggleSettings()}>
+            <Icon name="more" />
           </button>
         </div>
       </div>
-    {/if}
 
-    <!-- One button per scene. Pointer-down, so the switch lands the moment it is touched. -->
-    <div class="scenes" role="group" aria-label="Scenes">
-      {#each studio.scenes as scene, i (scene.id)}
-        <button
-          class="btn scene"
-          class:current={scene.id === studio.sceneId}
-          aria-pressed={scene.id === studio.sceneId}
-          disabled={studio.recordingId !== null}
-          onpointerdown={(e) => sceneDown(e, scene.id)}
-          onpointerup={sceneUp}
-          onpointercancel={sceneUp}
-          onpointerleave={sceneUp}
-          oncontextmenu={(e) => sceneContext(e, scene.id)}
-        >
-          {i + 1}
-        </button>
-      {/each}
-      <!-- Copy the current scene / add an empty one. Outlined, so they read as actions, not scenes. -->
-      <button
-        class="btn scene outlined"
-        aria-label="Duplicate scene"
-        disabled={!studio.hasBase || studio.recordingId !== null}
-        onclick={() => studio.duplicateScene()}
-      >
-        <Icon name="duplicate" size={18} />
-      </button>
-      <button
-        class="btn scene outlined"
-        aria-label="Add empty scene"
-        disabled={studio.recordingId !== null}
-        onclick={() => studio.addScene()}
-      >
-        <Icon name="add" size={18} />
-      </button>
-    </div>
-
-    <!-- The toolbar, at the bottom of the screen: play on the left, INPUT in the middle, the rest on the right. -->
-    <div class="toolbar">
-      <button
-        class="btn transport"
-        class:active={studio.playing}
-        aria-label={studio.playing ? 'Stop' : 'Play'}
-        disabled={!studio.hasBase}
-        onclick={() => studio.togglePlay()}
-      >
-        <Icon name={studio.playing ? 'stop' : 'play'} />
-      </button>
-      <!-- A bar, unlike the record dot: red on the usual button grey while off; when on, the button turns red and the bar white. -->
-      <button
-        class="btn input"
-        class:on={studio.inputOn}
-        aria-label="Input"
-        aria-pressed={studio.inputOn}
-        onclick={() => studio.toggleInput()}
-      >
-        <span class="bar"></span>
-      </button>
-      <div class="tools">
-        <button
-          class="btn tool"
-          class:on={studio.metronomeOn}
-          aria-label="Metronome"
-          aria-pressed={studio.metronomeOn}
-          disabled={!studio.hasBase}
-          onclick={() => studio.toggleMetronome()}
-        >
-          <Icon name="metronome" size={20} />
-        </button>
-        <button
-          class="btn tool"
-          class:on={studio.keyboardOpen}
-          aria-label="Keyboard"
-          aria-pressed={studio.keyboardOpen}
-          onclick={() => studio.toggleKeyboard()}
-        >
-          <Icon name="keyboard" size={20} />
-        </button>
-        <button class="btn icon" class:active={studio.settingsOpen} aria-label="Settings" onclick={() => studio.toggleSettings()}>
-          <Icon name="more" />
-        </button>
-      </div>
-    </div>
-
-    <!-- Room for the on-screen keyboard, so it never covers the tracks. -->
-    {#if studio.keyboardOpen}
-      <div class="kb-room"></div>
+      <!-- Room for the on-screen keyboard, so it never covers the tracks. -->
+      {#if studio.keyboardOpen}
+        <div class="kb-room"></div>
+      {/if}
     {/if}
   </main>
 {/if}
 
+<OpenChoice />
 <ContextMenu />
 <CameraCapture />
 
-{#if studio.engine && studio.keyboardOpen}
+{#if studio.engine && studio.keyboardOpen && studio.view === 'project'}
   <Keyboard />
 {/if}
 

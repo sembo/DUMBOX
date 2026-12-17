@@ -40,6 +40,9 @@
   --dial-btn: 52px;
   /* A track's round panel: the largest it gets (two sit in a row). */
   --track-size: 200px;
+  /* A project on the MIX screen: the smallest and the largest its circle gets. */
+  --mix-min: 170px;
+  --mix-size: 240px;
   /* The on-screen piano keyboard: its height, and its colors. */
   --keyboard-height: 190px;
   --key-white: #d8d8d8;

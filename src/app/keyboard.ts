@@ -12,7 +12,7 @@ type Action = () => void | (() => void)
 const held = new Map<string, () => void>()
 
 /** Keys that keep acting while held down. */
-const REPEATABLE = new Set(['ArrowUp', 'ArrowDown'])
+const REPEATABLE = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'])
 
 /** True while the player is typing into a text field (renaming a track): the keys are theirs then. */
 function isTyping(e: KeyboardEvent): boolean {
@@ -65,7 +65,40 @@ function digitOf(code: string): number | null {
   return m ? Number(m[1]) : null
 }
 
+/** The MIX screen: the keys act on whole projects, the selected one or, for 1 - 9, by their place in the list. */
+function mixAction(code: string): Action | null {
+  const id = studio.deckId
+  const digit = digitOf(code)
+  if (digit !== null) {
+    const deck = studio.decks[digit - 1]
+    return deck ? () => studio.toggleDeckMute(deck.id) : null
+  }
+  switch (code) {
+    case 'Space':
+    case 'Enter':
+    case 'NumpadEnter':
+      return () => studio.toggleDeckPlay(id)
+    case 'ArrowUp': // the list reads downward, so up is the previous project
+    case 'ArrowDown':
+    case 'ArrowLeft':
+    case 'ArrowRight': {
+      const delta = code === 'ArrowUp' || code === 'ArrowLeft' ? -1 : 1
+      const next = studio.decks[studio.decks.findIndex((d) => d.id === id) + delta]
+      return next ? () => studio.selectDeck(next.id) : null
+    }
+    case 'KeyS':
+      return () => studio.toggleDeckSolo(id)
+    case 'KeyM':
+      return () => studio.toggleDeckMute(id)
+    case 'KeyE':
+      return () => studio.enterDeck(id)
+    default:
+      return null
+  }
+}
+
 function actionFor(code: string, e: KeyboardEvent): Action | null {
+  if (studio.view === 'mix') return mixAction(code)
   const editing = studio.editingId
   const id = studio.selectedId
 
@@ -123,6 +156,12 @@ function actionFor(code: string, e: KeyboardEvent): Action | null {
 }
 
 export function keyDown(e: KeyboardEvent) {
+  // The "replace or add to MIX?" question is the only thing to answer while it is up.
+  if (studio.openChoice) {
+    if (e.code === 'Escape') studio.answerOpen(null)
+    if (e.metaKey || e.ctrlKey) e.preventDefault()
+    return
+  }
   // Cmd/Ctrl+S saves the project and Cmd/Ctrl+O opens one.
   if (studio.engine && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && (e.code === 'KeyS' || e.code === 'KeyO')) {
     e.preventDefault()

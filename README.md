@@ -23,6 +23,29 @@ The first screen has two choices. **NEW PROJECT** starts with an empty project. 
 for a `.dumbox` file and starts with it (if the dialog is cancelled or the file cannot be read, the
 first screen stays). Either way it is the tap that starts the audio.
 
+## TOP: the MIX screen
+
+The bar at the top of the screen shows where you are: **TOP** > the file name of the project you are in (UNTITLED for a
+new one). Press **TOP** to go up to the MIX screen, where every project that is loaded sits side by side and several can
+play at once, each on its own loop.
+
+A project appears there as the BASE circle of the scene it is on, with its picture. The middle button plays and stops
+it (there is no Rec, and no − or +), the headphones and the speaker at 3 and 9 o'clock Solo and Mute the whole project,
+and the button at 12 o'clock goes into it. Nothing is recorded or edited on the MIX screen. Press and hold (or
+right-click) a circle, away from the buttons, for Remove from MIX. Mute and Solo there are not saved in the project.
+
+The **+** circle adds a project: one of the last 5 saved (one tap, no file dialog), **Open file…** (several can be chosen
+at once) or **New project**. Dropping `.dumbox` files on the MIX screen adds them too. **LIVE** at the lower right records
+the whole mix.
+
+Going up or into a project does not stop anything. Inside a project the toolbar, the keys and the metronome act on that
+project only, and the top bar shows how many other projects are playing, or MUTED IN MIX if this one is silenced there.
+INPUT turns off when you leave a project, and TOP is unavailable while recording. The projects play independently: they
+are not matched in tempo or lined up to each other.
+
+On the MIX screen: Space or Enter plays / stops the selected project, the arrows select, S / M Solo / Mute it, 1 – 9 mute
+a project by its place in the list, and E goes into it.
+
 ## Scenes
 
 A scene is one screen of tracks. The scene buttons under the top bar switch scenes at once: the new
@@ -132,7 +155,9 @@ decay applied; the release is left out, because it depends on when a note ends.
 The ⋯ menu has PROJECT: SAVE and OPEN (also Cmd/Ctrl+S and Cmd/Ctrl+O). A project is one `.dumbox`
 file: a ZIP with `project.json` (scenes, tracks, names, hits, trim and effect settings, Mute/Solo)
 and one WAV per recording (32-bit float, mono), plus one JPEG or PNG for each track picture (Set Icon…).
-A recording or picture shared by duplicated scenes is stored once. Opening replaces the current project after a confirmation, and starts stopped with INPUT off.
+A recording or picture shared by duplicated scenes is stored once. SAVE saves the project you are in. Opening a file from
+inside a project asks whether it should REPLACE that project or ADD TO MIX (a new, untouched project is replaced without
+asking). An opened project starts stopped, with INPUT off.
 You can also drop a `.dumbox` file on the window. Files saved earlier as `.drumbox` still open. On a phone, SAVE opens the share sheet.
 Projects saved at another sample rate are converted when opened.
 
@@ -184,7 +209,7 @@ left out, and the metronome is not included. A sound still ringing at the end of
 the start, as it does when looping. It is 24-bit mono, and anything louder than full scale is clipped.
 
 **LIVE** records what you play, as you play it. Press it once to start (it turns red and counts the time),
-and press it again to stop and save the recording as one WAV file. It captures the whole output: the loop
+and press it again to stop and save the recording as one WAV file. It captures the whole output: every project's loop
 (whether or not it is running), the notes you play from the buttons, the keyboards and a MIDI keyboard, and
 the editor's preview, with Mute and Solo as they are. The metronome and the microphone are not included. It is
 24-bit mono, clipped at full scale, and stops by itself after 10 minutes.
@@ -273,7 +298,8 @@ Microphone access needs HTTPS (or localhost), so test on iPhone from the deploye
   - `dsp/effects.ts` — trimming and effects as pure functions on Float32Array
   - `dsp/generate.ts` — generated sounds (tones, noise), the same way
   - `worklets/` — audio-thread code: sequencer and recorder
-  - `AudioEngine.ts` — main-thread facade
+  - `AudioEngine.ts` — main-thread facade: the audio context, recording, and the mix
+  - `EngineDeck.ts` — one project's sequencer; each loaded project has its own
 - `src/app/studio.svelte.ts` — app state and actions; the only place that talks to the engine
 - `src/app/keyboard.ts` — key bindings
 - `src/app/menu.svelte.ts` — the context menu state

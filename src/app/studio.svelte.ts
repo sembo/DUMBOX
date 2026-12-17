@@ -1,6 +1,7 @@
 // App state and actions. Components read state from here and call its methods; only this file talks to the engine.
 
 import { AudioEngine } from '../engine/AudioEngine'
+import type { EngineDeck } from '../engine/EngineDeck'
 import { camera } from './camera.svelte'
 import { listAudioDevices, onDevicesChanged, saveDevice, savedDevice, type AudioDevice, type AudioDevices } from '../engine/devices'
 import { pitchRatio, renderedLength, renderSample } from '../engine/dsp/effects'
@@ -10,7 +11,7 @@ import { generateSound, SOUNDS, type SoundKind } from '../engine/dsp/generate'
 import { encodeMidi } from '../midi/export'
 import { midiAllowed, midiSupported, startMidi } from '../midi/midi'
 import { makeIcon, makeVideoIcon, IMAGE_ACCEPT, IMAGE_FILE_ACCEPT, type TrackIcon } from '../project/icon'
-import { type FileHandle, PROJECT_FILE, AUDIO_ACCEPT, MIDI_FILE, WAV_FILE, ZIP_FILE, isTouchDevice, pickFile, saveFile } from '../project/files'
+import { type FileHandle, PROJECT_FILE, AUDIO_ACCEPT, MIDI_FILE, WAV_FILE, ZIP_FILE, isTouchDevice, pickFile, pickFiles, saveFile } from '../project/files'
 import { addRecent, listRecent, readRecent, type RecentProject } from '../project/recent'
 import { decodeProject, encodeProject, type Project } from '../project/project'
 import { encodeWavPcm24 } from '../project/wav'
@@ -63,6 +64,31 @@ export interface Scene {
   selectedId: TrackId
 }
 
+/**
+ * One project that is loaded: its scenes, and its own playback. The MIX screen shows them side by side and they can
+ * play at once; inside one, the screen works on it alone.
+ */
+export interface Deck {
+  id: string
+  /** File name (no folders) of the project opened or saved last. Null for a new one. */
+  name: string | null
+  scenes: Scene[]
+  /** The scene being played and edited. */
+  sceneId: SceneId
+  playing: boolean
+  /** Where the loop is now, 0..1 through the base loop, or null when stopped. */
+  loopPosition: number | null
+  /** Increments each time a track sounds; the circles watch it. */
+  flashes: Record<TrackId, number>
+  /** The MIX screen's Mute and Solo of the whole project. They are not saved in it. */
+  mute: boolean
+  solo: boolean
+  nextNumber: number
+  nextScene: number
+  /** Its sequencer, once the audio has started. */
+  out: EngineDeck | null
+}
+
 const MAX_NAME_LENGTH = 16
 
 /** The settings of the envelope: they are played by the engine rather than rendered into the sample. */
@@ -99,12 +125,14 @@ class Studio {
   recent = $state<RecentProject[]>([])
   /** The settings panel (the ⋯ button) is open. */
   settingsOpen = $state(false)
-  /** File name (no folders) of the project opened or saved last, shown as the window's title. Null for a new one. */
-  projectName = $state<string | null>(null)
-  scenes = $state<Scene[]>([newScene(INITIAL_SCENE)])
-  /** The scene being played and edited. */
-  sceneId = $state<SceneId>(INITIAL_SCENE)
-  playing = $state(false)
+  /** The projects loaded, in the order of the MIX screen. There is always at least one. */
+  decks = $state<Deck[]>([newDeck('d1')])
+  /** The project the screen is inside, or the one selected on the MIX screen. */
+  deckId = $state('d1')
+  /** MIX: every project side by side (TOP). Otherwise inside one project. */
+  view = $state<'mix' | 'project'>('project')
+  /** A project file has been read, and the player is asked where it goes. */
+  openChoice = $state.raw<{ name: string; project: Project } | null>(null)
   /** Input mode: hits are placed on the loop only while this is on. Off = practice. */
   inputOn = $state(false)
   recordingId = $state<TrackId | null>(null)
@@ -114,10 +142,6 @@ class Studio {
   deleting = $state<Record<TrackId, boolean>>({})
   /** Playback position of the sound in the editor, 0..1 through its trimmed range. */
   position = $state<number | null>(null)
-  /** Where the loop is now, 0..1 through the base loop, or null when stopped. Shown under the base. */
-  loopPosition = $state<number | null>(null)
-  /** Increments each time a track sounds; the LED watches it. */
-  flashes = $state<Record<TrackId, number>>({})
   latencyOffsetMs = $state(0)
   /** The click. Its tempo comes from the base loop (four beats per loop), so it needs a base. */
   metronomeOn = $state(false)
@@ -139,7 +163,7 @@ class Studio {
   /** A short confirmation ("Saved ..."), shown for a few seconds. */
   notice = $state<string | null>(null)
 
-  private nextNumber = 1
+  private nextDeck = 2
   /** Which track each held MIDI key went to, so releasing it can find the track again. */
   private midiHeld = new Map<number, TrackId>()
   /** The on-screen piano keyboard. Its lowest C is the C of `keyboardOctave` (4 = middle C = the sample's own pitch). */
@@ -147,14 +171,34 @@ class Studio {
   keyboardOctave = $state(4)
   /** Notes held on the on-screen keyboard (by mouse, finger or computer key), for showing them pressed. */
   keysDown = $state<Record<number, boolean>>({})
-  private nextScene = 2
   /** The base editor started the loop, so closing it stops the loop again. */
   private stopAfterEditor = false
-  private pendingPush = new Map<string, [SceneId, TrackId]>()
+  private pendingPush = new Map<string, [string, SceneId, TrackId]>()
   private pushFrame = 0
 
+  get deck(): Deck {
+    return this.decks.find((d) => d.id === this.deckId)!
+  }
+  get scenes(): Scene[] {
+    return this.deck.scenes
+  }
+  get sceneId(): SceneId {
+    return this.deck.sceneId
+  }
+  get playing(): boolean {
+    return this.deck.playing
+  }
+  get loopPosition(): number | null {
+    return this.deck.loopPosition
+  }
+  get flashes(): Record<TrackId, number> {
+    return this.deck.flashes
+  }
+  get projectName(): string | null {
+    return this.deck.name
+  }
   get scene(): Scene {
-    return this.sceneById(this.sceneId)!
+    return sceneById(this.deck, this.sceneId)!
   }
   get tracks(): Track[] {
     return this.scene.tracks
@@ -167,7 +211,7 @@ class Studio {
   }
   /** True until something has been recorded or loaded. */
   get isEmpty(): boolean {
-    return this.scenes.every((sc) => sc.tracks.every((t) => !t.sample))
+    return isEmptyDeck(this.deck)
   }
   get hasBase(): boolean {
     return this.base.sample !== null
@@ -240,8 +284,9 @@ class Studio {
     this.starting = true
     try {
       const engine = await AudioEngine.create()
-      engine.on((ev) => this.onEngineEvent(ev))
+      engine.onCapture((frames) => this.onCapture(frames))
       this.engine = engine
+      for (const deck of this.decks) this.attach(deck)
       this.canChooseOutput = engine.canChooseOutput
       engine.setInputDevice(this.inputId)
       onDevicesChanged(() => void this.refreshDevices())
@@ -256,39 +301,52 @@ class Studio {
     }
   }
 
-  private onEngineEvent(ev: EngineEvent) {
+  /** Give a project its sequencer. */
+  private attach(deck: Deck) {
+    if (!this.engine) return
+    const id = deck.id
+    deck.out = this.engine.createDeck()
+    deck.out.on((ev) => this.onEngineEvent(id, ev))
+  }
+
+  private onCapture(frames: Float32Array | null) {
+    if (!frames) {
+      void this.finishLive()
+    } else if (this.liveRecording) {
+      this.liveChunks.push(frames)
+      this.liveFrames += frames.length
+      this.liveSeconds = this.liveFrames / (this.engine?.sampleRate ?? 48000)
+      if (this.liveSeconds >= MAX_LIVE_SECONDS) this.toggleLive()
+    }
+  }
+
+  private onEngineEvent(deckId: string, ev: EngineEvent) {
+    const deck = this.decks.find((d) => d.id === deckId)
+    if (!deck) return
     // Show things when the sound reaches the ear, not when the engine schedules it.
     const delay = this.engine?.outputLatencyMs ?? 0
     if (ev.type === 'fired') {
       setTimeout(() => {
-        this.flashes[ev.id] = (this.flashes[ev.id] ?? 0) + 1
+        deck.flashes[ev.id] = (deck.flashes[ev.id] ?? 0) + 1
       }, delay)
     } else if (ev.type === 'position') {
       setTimeout(() => {
-        if (this.editingId === ev.id) this.position = ev.progress
+        if (this.deckId === deckId && this.editingId === ev.id) this.position = ev.progress
       }, delay)
     } else if (ev.type === 'loop') {
       setTimeout(() => {
-        this.loopPosition = ev.progress
+        deck.loopPosition = ev.progress
       }, delay)
-    } else if (ev.type === 'captured') {
-      if (!this.liveRecording) return
-      this.liveChunks.push(ev.frames)
-      this.liveFrames += ev.frames.length
-      this.liveSeconds = this.liveFrames / (this.engine?.sampleRate ?? 48000)
-      if (this.liveSeconds >= MAX_LIVE_SECONDS) this.toggleLive()
-    } else if (ev.type === 'captureEnd') {
-      void this.finishLive()
     } else if (ev.type === 'loopEnd') {
-      const sc = this.sceneById(ev.scene)
+      const sc = sceneById(deck, ev.scene)
       const s = sc?.tracks[0].sample
       if (!sc || !s) return
       const length = Math.round(ev.frames * pitchRatio(s.fx))
       // A reversed loop starts at the trim end, so ending it earlier moves the trim start.
-      if (s.fx.reverse) this.trim(sc, BASE_ID, Math.max(s.trimEnd - length, s.trimStart), s.trimEnd)
-      else this.trim(sc, BASE_ID, s.trimStart, Math.min(s.trimStart + length, s.trimEnd))
+      if (s.fx.reverse) this.trim(deck, sc, BASE_ID, Math.max(s.trimEnd - length, s.trimStart), s.trimEnd)
+      else this.trim(deck, sc, BASE_ID, s.trimStart, Math.min(s.trimStart + length, s.trimEnd))
     } else if (ev.type === 'hits') {
-      const sc = this.sceneById(ev.scene)
+      const sc = sceneById(deck, ev.scene)
       const t = sc?.tracks.find((x) => x.id === ev.id)
       if (!sc || !t) return
       // The engine only knows the hits inside the loop, in loop frames (every pass counted).
@@ -315,10 +373,6 @@ class Studio {
         }),
       ]
     }
-  }
-
-  private sceneById(id: SceneId): Scene | undefined {
-    return this.scenes.find((s) => s.id === id)
   }
 
   /** The part of the base's raw recording that currently forms the loop, and how it is played. */
@@ -373,33 +427,31 @@ class Studio {
 
   /** Another pass: a copy of the last pass, pasted at the end of the loop (passes 1 and 2 become 1, 2, 2). */
   extendScene() {
-    const engine = this.engine
     const sc = this.scene
-    if (!engine || !this.hasBase || this.recordingId || sc.repeats >= MAX_REPEATS) return
+    if (!this.engine || !this.hasBase || this.recordingId || sc.repeats >= MAX_REPEATS) return
     for (const t of sc.tracks) {
       if (t.id === BASE_ID) continue
       t.hits.push(...t.hits.filter((h) => (h.seg ?? 0) === sc.repeats - 1).map((h) => ({ ...h, seg: sc.repeats })))
     }
     sc.repeats++
-    this.pushRepeats(sc)
+    this.pushRepeats(this.deck, sc)
   }
 
   /** Remove the last pass, with whatever is in it. */
   shrinkScene() {
-    const engine = this.engine
     const sc = this.scene
-    if (!engine || this.recordingId || sc.repeats <= 1) return
+    if (!this.engine || this.recordingId || sc.repeats <= 1) return
     sc.repeats--
     for (const t of sc.tracks) t.hits = t.hits.filter((h) => (h.seg ?? 0) < sc.repeats)
-    this.pushRepeats(sc)
+    this.pushRepeats(this.deck, sc)
   }
 
   /** Tell the engine the scene's length, then place every track's hits again over it. */
-  private pushRepeats(sc: Scene) {
-    const engine = this.engine
-    if (!engine) return
-    engine.setRepeats(sc.id, sc.repeats)
-    for (const t of sc.tracks) if (t.id !== BASE_ID) engine.setHits(sc.id, t.id, this.loopHits(sc, t))
+  private pushRepeats(deck: Deck, sc: Scene) {
+    const out = deck.out
+    if (!out) return
+    out.setRepeats(sc.id, sc.repeats)
+    for (const t of sc.tracks) if (t.id !== BASE_ID) out.setHits(sc.id, t.id, this.loopHits(sc, t))
   }
 
   private find(id: TrackId): Track | undefined {
@@ -409,17 +461,119 @@ class Studio {
   // --- Transport ---------------------------------------------------------
 
   togglePlay() {
-    if (!this.engine || !this.hasBase) return
-    if (this.playing) this.engine.stop()
-    else this.engine.play()
-    this.playing = !this.playing
+    this.toggleDeckPlay(this.deckId)
     // Play or Stop pressed while the base is edited: the loop stays as the player left it.
     this.stopAfterEditor = false
   }
 
-  private stopTransport() {
-    this.engine?.stop()
-    this.playing = false
+  /** Start or stop one project; the others carry on. */
+  toggleDeckPlay(id: string) {
+    const deck = this.decks.find((d) => d.id === id)
+    if (!deck?.out) return
+    if (deck.playing) this.stopDeck(deck)
+    else if (hasBaseNow(deck)) {
+      deck.out.play()
+      deck.playing = true
+    }
+  }
+
+  private stopDeck(deck: Deck) {
+    deck.out?.stop()
+    deck.playing = false
+  }
+
+  // --- MIX -----------------------------------------------------------------
+
+  /** TOP: go up to the MIX screen. Everything that plays keeps playing. */
+  showMix() {
+    if (this.view === 'mix') return
+    if (this.recordingId) {
+      this.error = 'Finish recording first'
+      return
+    }
+    this.leaveProject()
+    this.view = 'mix'
+  }
+
+  /** Go into a project from the MIX screen. */
+  enterDeck(id: string) {
+    if (this.recordingId || !this.decks.some((d) => d.id === id)) return
+    if (this.view === 'project') this.leaveProject()
+    this.deckId = id
+    this.view = 'project'
+    // The click sounds only inside a project.
+    this.deck.out?.setMetronome(this.metronomeOn)
+  }
+
+  selectDeck(id: string) {
+    if (this.view === 'mix' && this.decks.some((d) => d.id === id)) this.deckId = id
+  }
+
+  /** Let go of everything that acts on the project being left: nothing is placed or erased from the MIX screen. */
+  private leaveProject() {
+    if (this.editingId) this.closeEditor()
+    for (const trackId of Object.keys(this.deleting)) this.deleteEnd(trackId)
+    for (const note of Object.keys(this.keysDown)) this.softKeyOff(Number(note))
+    for (const note of [...this.midiHeld.keys()]) this.midiNoteOff(note)
+    this.pressed = {}
+    if (this.inputOn) this.toggleInput()
+    this.deck.out?.setMetronome(false)
+    this.settingsOpen = false
+  }
+
+  toggleDeckMute(id: string) {
+    const deck = this.decks.find((d) => d.id === id)
+    if (!deck) return
+    deck.mute = !deck.mute
+    this.syncHeard()
+  }
+
+  toggleDeckSolo(id: string) {
+    const deck = this.decks.find((d) => d.id === id)
+    if (!deck) return
+    deck.solo = !deck.solo
+    this.syncHeard()
+  }
+
+  /** Whether the MIX screen's Mute and Solo let a project be heard. */
+  heard(deck: Deck): boolean {
+    return !deck.mute && (!this.decks.some((d) => d.solo) || deck.solo)
+  }
+
+  private syncHeard() {
+    for (const deck of this.decks) deck.out?.setHeard(this.heard(deck))
+  }
+
+  /** A new project at the end of the MIX screen. */
+  private addDeck(): Deck {
+    const id = `d${this.nextDeck++}`
+    this.decks.push(newDeck(id))
+    // The one in the list, not the plain object: changes to it must be seen.
+    const deck = this.decks[this.decks.length - 1]
+    this.attach(deck)
+    this.syncHeard()
+    return deck
+  }
+
+  /** The MIX screen's + menu: an empty project, and go into it. */
+  newInMix() {
+    if (!this.engine) return
+    this.enterDeck(this.addDeck().id)
+  }
+
+  /** Take a project off the MIX screen. */
+  removeDeck(id: string) {
+    const index = this.decks.findIndex((d) => d.id === id)
+    if (index < 0 || this.recordingId) return
+    const deck = this.decks[index]
+    // Ask first if there is something to lose: there is no undo.
+    if (!isEmptyDeck(deck) && !confirm(`Remove ${deckLabel(deck)} from MIX? Anything not saved will be lost.`)) return
+    deck.out?.dispose()
+    this.decks.splice(index, 1)
+    // There is always one.
+    if (this.decks.length === 0) this.addDeck()
+    if (this.deckId === id) this.deckId = this.decks[Math.min(index, this.decks.length - 1)].id
+    this.syncHeard()
   }
 
   // --- Tracks ------------------------------------------------------------
@@ -433,39 +587,40 @@ class Studio {
   /** Play another scene right away, from the playhead position the current one has reached. */
   selectScene(id: SceneId) {
     // Not while recording: that belongs to the scene it started in.
-    if (id === this.sceneId || !this.sceneById(id) || this.recordingId) return
+    const deck = this.deck
+    if (id === deck.sceneId || !sceneById(deck, id) || this.recordingId) return
     // The editor works on a track of the scene being left.
     if (this.editingId) this.closeEditor()
     for (const trackId of Object.keys(this.deleting)) this.deleteEnd(trackId)
-    this.sceneId = id
-    this.engine?.selectScene(id)
+    deck.sceneId = id
+    deck.out?.selectScene(id)
     // A scene with no base has no loop: nothing to play until one is recorded.
-    if (this.playing && !this.hasBase) this.stopTransport()
+    if (deck.playing && !this.hasBase) this.stopDeck(deck)
   }
 
   /** Copy the current scene to a new last scene and switch to it. The copy sounds the same, so the switch is seamless. */
   duplicateScene() {
-    const engine = this.engine
-    if (!engine || !this.hasBase || this.recordingId) return
+    const deck = this.deck
+    if (!deck.out || !this.hasBase || this.recordingId) return
     // Before copying: the base editor makes a muted base heard until it is closed.
     if (this.editingId) this.closeEditor()
     const from = this.scene
     const copy: Scene = {
-      id: `s${this.nextScene++}`,
+      id: `s${deck.nextScene++}`,
       repeats: from.repeats,
       selectedId: from.selectedId,
       tracks: from.tracks.map(cloneTrack),
     }
-    engine.dupScene(from.id, copy.id)
-    this.scenes.push(copy)
+    deck.out.dupScene(from.id, copy.id)
+    deck.scenes.push(copy)
     this.selectScene(copy.id)
   }
 
   /** Add an empty scene (just the base slot) after the last one and switch to it. */
   addScene() {
     if (!this.engine || this.recordingId) return
-    const scene = newScene(`s${this.nextScene++}`)
-    this.scenes.push(scene)
+    const scene = newScene(`s${this.deck.nextScene++}`)
+    this.deck.scenes.push(scene)
     this.selectScene(scene.id)
   }
 
@@ -478,8 +633,8 @@ class Studio {
     if (used && !confirm(`Delete scene ${index + 1}? Its recordings and hits will be lost.`)) return
     // Leaving the scene being played: go to the one before it (the next one, if it was the first).
     if (id === this.sceneId) this.selectScene(this.scenes[index > 0 ? index - 1 : 1].id)
-    this.engine?.removeScene(id)
-    this.scenes = this.scenes.filter((s) => s.id !== id)
+    this.deck.out?.removeScene(id)
+    this.deck.scenes = this.scenes.filter((s) => s.id !== id)
   }
 
   /** Move the selection along the stack: +1 is the track above, -1 the one below. */
@@ -497,18 +652,24 @@ class Studio {
 
   addTrack() {
     if (!this.hasBase) return
-    const n = this.nextNumber++
+    this.createTrack(this.deck, this.scene)
+  }
+
+  private createTrack(deck: Deck, sc: Scene): Track {
+    const n = deck.nextNumber++
     const t = newTrack(`t${n}`, `T${n}`)
-    this.tracks.push(t)
-    this.select(t.id)
-    this.syncAudible()
+    sc.tracks.push(t)
+    sc.selectedId = t.id
+    this.pushAudible(deck, sc)
+    // The one in the list, not the plain object.
+    return sc.tracks[sc.tracks.length - 1]
   }
 
   removeTrack(id: TrackId) {
     if (id === BASE_ID) return
     if (this.recordingId === id) void this.toggleRecord(id)
     if (this.editingId === id) this.closeEditor()
-    this.engine?.removeTrack(this.sceneId, id)
+    this.deck.out?.removeTrack(this.sceneId, id)
     const index = this.tracks.findIndex((t) => t.id === id)
     this.scene.tracks = this.tracks.filter((t) => t.id !== id)
     // Selection moves to the track underneath.
@@ -533,16 +694,16 @@ class Studio {
   }
 
   private syncAudible() {
-    this.pushAudible(this.scene)
+    this.pushAudible(this.deck, this.scene)
   }
 
-  private pushAudible(sc: Scene) {
+  private pushAudible(deck: Deck, sc: Scene) {
     const anySolo = sc.tracks.some((t) => t.solo)
     const audible: Record<TrackId, boolean> = {}
     for (const t of sc.tracks) audible[t.id] = !t.mute && (!anySolo || t.solo)
     // The base is always heard while it is being edited.
-    if (sc.id === this.sceneId && this.editingId === BASE_ID) audible[BASE_ID] = true
-    this.engine?.setAudible(sc.id, audible)
+    if (deck.id === this.deckId && sc.id === deck.sceneId && this.editingId === BASE_ID) audible[BASE_ID] = true
+    deck.out?.setAudible(sc.id, audible)
   }
 
   // --- Performing --------------------------------------------------------
@@ -550,16 +711,16 @@ class Studio {
   toggleMetronome() {
     if (!this.hasBase) return
     this.metronomeOn = !this.metronomeOn
-    this.engine?.setMetronome(this.metronomeOn)
+    this.deck.out?.setMetronome(this.metronomeOn)
   }
 
   toggleInput() {
     this.inputOn = !this.inputOn
-    this.engine?.setInput(this.inputOn)
+    this.deck.out?.setInput(this.inputOn)
   }
 
   trigger(id: TrackId) {
-    this.engine?.trigger(id)
+    this.deck.out?.trigger(id)
   }
   // --- MIDI keyboard -----------------------------------------------------
 
@@ -583,6 +744,10 @@ class Studio {
   private midiNoteOn(note: number, velocity: number) {
     const id = this.selectedId
     const key = noteName(note)
+    if (this.view === 'mix') {
+      this.midiLast = `${key}: open a project to play it`
+      return
+    }
     const track = this.find(id)
     if (id === BASE_ID || !track?.sample) {
       // No pop-up: it would come up on every key. The ⋯ menu's MIDI row shows it.
@@ -591,7 +756,7 @@ class Studio {
     }
     this.midiLast = `${key} vel ${velocity} → ${track.name}`
     // Played live, so it is heard even when the track is muted (the notes already placed stay silent).
-    this.engine?.noteOn(id, note, velocity, true)
+    this.deck.out?.noteOn(id, note, velocity, true)
     this.midiHeld.set(note, id)
     this.pressed[id] = true
   }
@@ -632,7 +797,7 @@ class Studio {
     const id = this.midiHeld.get(note)
     this.midiHeld.delete(note)
     // The sound fades out over the track's release time (if it has one; otherwise it plays on).
-    if (id) this.engine?.noteOff(id, note)
+    if (id) this.deck.out?.noteOff(id, note)
     if (id && ![...this.midiHeld.values()].includes(id)) this.pressed[id] = false
   }
 
@@ -648,12 +813,12 @@ class Studio {
   deleteStart(id: TrackId) {
     if (!this.find(id)?.sample) return
     this.deleting[id] = true
-    this.engine?.deleteStart(id)
+    this.deck.out?.deleteStart(id)
   }
   deleteEnd(id: TrackId) {
     if (!this.deleting[id]) return
     this.deleting[id] = false
-    this.engine?.deleteEnd(id)
+    this.deck.out?.deleteEnd(id)
   }
 
   // --- Recording ---------------------------------------------------------
@@ -661,6 +826,7 @@ class Studio {
   async toggleRecord(id: TrackId) {
     const engine = this.engine
     if (!engine) return
+    const deck = this.deck
     const sc = this.scene
     const t = this.find(id)
 
@@ -668,18 +834,18 @@ class Studio {
       this.recordingId = null
       const raw = await engine.stopRecording()
       // The track may have been removed while its recording was being stopped.
-      if (!t || !this.find(id)) return
+      if (!t || !sc.tracks.some((x) => x.id === id)) return
       const problem =
         recordingProblem(raw, engine.sampleRate) ??
         (engine.inputProcessing.length ? `Browser processing still on: ${engine.inputProcessing.join(', ')}` : null)
       if (problem) this.error = `${problem} — input: ${engine.inputName} / audio: ${engine.state}`
       if (raw.length < MIN_RECORDING_SEC * engine.sampleRate) return
-      this.assignSample(sc, t, raw)
+      this.assignSample(deck, sc, t, raw)
       return
     }
 
     if (this.recordingId) await this.toggleRecord(this.recordingId)
-    if (id === BASE_ID) this.stopTransport()
+    if (id === BASE_ID) this.stopDeck(deck)
     try {
       this.recordingId = id
       await engine.startRecording()
@@ -695,7 +861,7 @@ class Studio {
     const t = this.find(id)
     if (!t || id === BASE_ID || t.hits.length === 0) return
     t.hits = []
-    this.engine?.setHits(sc.id, id, [])
+    this.deck.out?.setHits(sc.id, id, [])
     this.showNotice(`Deleted all of ${t.name}`)
   }
 
@@ -704,7 +870,7 @@ class Studio {
     const engine = this.engine
     const t = this.find(id)
     if (!engine || !t || this.recordingId) return
-    this.assignSample(this.scene, t, generateSound(kind, engine.sampleRate))
+    this.assignSample(this.deck, this.scene, t, generateSound(kind, engine.sampleRate))
     this.showNotice(`Inserted ${SOUNDS.find((s) => s.kind === kind)?.label ?? kind} in ${t.name}`)
   }
 
@@ -743,7 +909,7 @@ class Studio {
   }
 
   /** Make a recording or a file the sound of a track. */
-  private assignSample(sc: Scene, t: Track, raw: Float32Array) {
+  private assignSample(deck: Deck, sc: Scene, t: Track, raw: Float32Array) {
     t.sample = {
       raw,
       sampleRate: this.engine!.sampleRate,
@@ -751,18 +917,18 @@ class Studio {
       trimEnd: raw.length,
       fx: { ...DEFAULT_FX },
     }
-    this.pushSample(sc, t)
+    this.pushSample(deck, sc, t)
     // A finished base starts looping right away.
-    if (t.id === BASE_ID && !this.playing) this.togglePlay()
+    if (t.id === BASE_ID && !deck.playing) this.toggleDeckPlay(deck.id)
   }
 
   // --- Projects ----------------------------------------------------------
 
   /** Everything worth keeping, as plain data. */
-  private exportProject(): Project {
+  private exportProject(deck: Deck): Project {
     return {
-      sceneId: this.sceneId,
-      scenes: this.scenes.map((sc) => ({
+      sceneId: deck.sceneId,
+      scenes: deck.scenes.map((sc) => ({
         id: sc.id,
         selectedId: sc.selectedId,
         repeats: sc.repeats,
@@ -793,14 +959,19 @@ class Studio {
   }
 
   async saveProject() {
-    if (this.isEmpty) return
+    if (this.view === 'mix') {
+      this.showNotice('Open a project to save it')
+      return
+    }
+    const deck = this.deck
+    if (isEmptyDeck(deck)) return
     const name = `DUMBOX ${this.stamp()}.dumbox`
     try {
-      const bytes = encodeProject(this.exportProject())
+      const bytes = encodeProject(this.exportProject(deck))
       let handle: FileHandle | undefined
       const saved = await saveFile(bytes, name, PROJECT_FILE, (h) => (handle = h))
       if (saved) {
-        this.projectName = saved
+        deck.name = saved
         this.showNotice(`Saved ${saved}`)
         void this.rememberProject(saved, bytes, handle)
       }
@@ -948,36 +1119,110 @@ class Studio {
     }
   }
 
-  /** Ask for a project file and open it. Call straight from a click or key press. */
+  /** Ask for a project file and open it (on the MIX screen, as many as are chosen). Call straight from a click or key press. */
   async pickProject() {
+    if (this.view === 'mix') {
+      const files = await pickFiles()
+      if (files.length) await this.addToMix(files)
+      return
+    }
     const file = await pickFile()
     if (file) await this.openProject(file)
   }
 
-  /** Open a project file. Returns whether it was opened (false if it could not be read, or the player declined). */
+  /**
+   * Open a project file. On the MIX screen it is added there. Inside a project the player is asked whether it takes
+   * that project's place or goes to the MIX screen, unless there is nothing to replace yet.
+   * Returns whether the file could be read.
+   */
   async openProject(file: File): Promise<boolean> {
+    if (this.inMix()) return this.addToMix([file])
+    const project = await this.readProject(file)
+    if (!project) return false
+    // Where the player is by now: reading takes a moment.
+    if (this.inMix()) this.addLoaded(file.name, project)
+    else if (isBlankDeck(this.deck)) this.replaceProject(file.name, project)
+    else this.openChoice = { name: file.name, project }
+    return true
+  }
+
+  /** A method, so that the view is read again after an await (the player can move on while a file is read). */
+  private inMix(): boolean {
+    return this.view === 'mix'
+  }
+
+  /** The answer to "replace or add to MIX?" (null: neither). */
+  answerOpen(answer: 'replace' | 'mix' | null) {
+    const choice = this.openChoice
+    this.openChoice = null
+    if (!choice || !answer) return
+    if (this.recordingId) {
+      this.error = 'Finish recording first'
+      return
+    }
+    if (answer === 'replace') this.replaceProject(choice.name, choice.project)
+    else {
+      this.showMix()
+      this.addLoaded(choice.name, choice.project)
+    }
+  }
+
+  /** Add project files to the MIX screen. What is playing carries on. Returns whether any was added. */
+  async addToMix(files: File[]): Promise<boolean> {
+    let added = false
+    for (const file of files) {
+      const project = await this.readProject(file)
+      if (!project) continue
+      this.addLoaded(file.name, project)
+      added = true
+    }
+    return added
+  }
+
+  /** The MIX screen's + menu: a project from the recent list. Call from a tap. */
+  async addRecentToMix(name: string) {
+    let file: File | null = null
+    try {
+      file = await readRecent(name)
+    } catch (e) {
+      this.error = `Could not open ${name}: ${e instanceof Error ? e.message : e}`
+    }
+    if (file) await this.addToMix([file])
+  }
+
+  /** Read a project file, at the engine's sample rate. Reports the problem and returns null if it cannot be opened. */
+  private async readProject(file: File): Promise<Project | null> {
     const engine = this.engine
     if (!engine) {
       this.error = 'Start the app first, then open the project'
-      return false
+      return null
     }
     if (this.recordingId) {
       this.error = 'Finish recording first'
-      return false
+      return null
     }
-    let project: Project
     try {
-      project = await this.atEngineRate(await decodeProject(new Uint8Array(await file.arrayBuffer())), engine)
+      return await this.atEngineRate(await decodeProject(new Uint8Array(await file.arrayBuffer())), engine)
     } catch (e) {
       this.error = `Could not open ${file.name}: ${e instanceof Error ? e.message : e}`
-      return false
+      return null
     }
-    if (!this.isEmpty && !confirm(`Replace the current project with ${file.name}?`)) return false
-    this.applyProject(project)
-    this.projectName = file.name
-    this.settingsOpen = false
-    this.showNotice(`Opened ${file.name}`)
-    return true
+  }
+
+  /** Put a project in the place of the one the screen is inside. */
+  private replaceProject(name: string, project: Project) {
+    this.leaveProject()
+    this.loadInto(this.deck, name, project)
+    this.deck.out?.setMetronome(this.metronomeOn)
+    this.showNotice(`Opened ${name}`)
+  }
+
+  /** Put a project on the MIX screen and select it. An untouched new project, alone there, makes way for it. */
+  private addLoaded(name: string, project: Project) {
+    const deck = this.decks.length === 1 && isBlankDeck(this.decks[0]) ? this.decks[0] : this.addDeck()
+    this.loadInto(deck, name, project)
+    if (this.view === 'mix') this.deckId = deck.id
+    this.showNotice(`Added ${name} to MIX`)
   }
 
   /** A project saved at another sample rate: convert its recordings, and the frame positions that go with them. */
@@ -1009,17 +1254,15 @@ class Studio {
     return project
   }
 
-  /** Replace everything with a loaded project. It starts stopped, with INPUT off. */
-  private applyProject(project: Project) {
-    const engine = this.engine!
-    if (this.editingId) this.closeEditor()
-    this.stopTransport()
-    this.inputOn = false
-    engine.setInput(false)
-    engine.reset()
-    this.pendingPush.clear()
+  /** Replace everything in a deck with a loaded project. It starts stopped. */
+  private loadInto(deck: Deck, name: string, project: Project) {
+    const out = deck.out!
+    this.stopDeck(deck)
+    out.reset()
+    for (const [key, [deckId]] of this.pendingPush) if (deckId === deck.id) this.pendingPush.delete(key)
 
-    this.scenes = project.scenes.map((sc) => ({
+    deck.name = name
+    deck.scenes = project.scenes.map((sc) => ({
       id: sc.id,
       selectedId: sc.selectedId,
       repeats: sc.repeats,
@@ -1028,24 +1271,22 @@ class Studio {
         sample: t.sample && { ...t.sample, fx: { ...t.sample.fx } },
       })),
     }))
-    this.sceneId = project.sceneId
-    this.pressed = {}
-    this.deleting = {}
-    this.flashes = {}
-    this.position = null
+    deck.sceneId = project.sceneId
+    deck.flashes = {}
+    deck.loopPosition = null
     // Numbering carries on after the highest number in the file.
     const highest = (prefix: string, ids: string[]) =>
       ids.reduce((m, id) => (id.startsWith(prefix) && /^\d+$/.test(id.slice(1)) ? Math.max(m, Number(id.slice(1))) : m), 0)
-    this.nextNumber = highest('t', this.scenes.flatMap((sc) => sc.tracks.map((t) => t.id))) + 1
-    this.nextScene = Math.max(2, highest('s', this.scenes.map((sc) => sc.id)) + 1)
+    deck.nextNumber = highest('t', deck.scenes.flatMap((sc) => sc.tracks.map((t) => t.id))) + 1
+    deck.nextScene = Math.max(2, highest('s', deck.scenes.map((sc) => sc.id)) + 1)
 
-    for (const sc of this.scenes) {
-      engine.setRepeats(sc.id, sc.repeats)
+    for (const sc of deck.scenes) {
+      out.setRepeats(sc.id, sc.repeats)
       // The base first: it also places the other tracks' hits.
-      for (const t of sc.tracks) if (t.sample) this.pushSample(sc, t)
-      this.pushAudible(sc)
+      for (const t of sc.tracks) if (t.sample) this.pushSample(deck, sc, t)
+      this.pushAudible(deck, sc)
     }
-    engine.selectScene(this.sceneId)
+    out.selectScene(deck.sceneId)
   }
 
   private showNotice(message: string) {
@@ -1066,23 +1307,29 @@ class Studio {
       this.error = 'Finish recording first'
       return
     }
-    // A project file replaces the whole project; anything dropped with it is ignored.
-    const project = files.find((f) => /\.(dumbox|drumbox)$/i.test(f.name))
-    if (project) {
-      await this.openProject(project)
+    // Project files: on the MIX screen they are all added; inside a project the first is opened. Anything else
+    // dropped with them is ignored.
+    const projects = files.filter((f) => /\.(dumbox|drumbox)$/i.test(f.name))
+    if (projects.length) {
+      if (this.view === 'mix') await this.addToMix(projects)
+      else await this.openProject(projects[0])
       return
     }
+    if (this.view === 'mix') {
+      this.error = 'Open a project first, then drop the audio'
+      return
+    }
+    const deck = this.deck
     for (const file of files) {
       const raw = await this.readAudio(file)
       if (!raw) continue
-      const sc = this.scene
-      let t = this.base
-      if (this.hasBase) {
-        this.addTrack()
-        t = this.tracks[this.tracks.length - 1]
+      const sc = sceneById(deck, deck.sceneId)!
+      let t = sc.tracks[0]
+      if (t.sample) {
+        t = this.createTrack(deck, sc)
         t.name = trackNameFor(file.name, t.name)
       }
-      this.assignSample(sc, t, raw)
+      this.assignSample(deck, sc, t, raw)
       await this.iconFromVideo(file, t)
     }
   }
@@ -1118,12 +1365,14 @@ class Studio {
   /** Ask for an audio file and make it the sound of a track (the Rec menu's Import sample). Call straight from a click. */
   async importSample(id: TrackId) {
     if (!this.engine || this.recordingId) return
+    const deck = this.deck
+    const sc = this.scene
     const file = await pickFile(AUDIO_ACCEPT)
     if (!file) return
     const raw = await this.readAudio(file)
-    const t = this.find(id)
+    const t = sc.tracks.find((x) => x.id === id)
     if (!raw || !t || this.recordingId) return
-    this.assignSample(this.scene, t, raw)
+    this.assignSample(deck, sc, t, raw)
     this.showNotice(`Imported ${file.name} in ${t.name}`)
     // After the sound, so that it does not have to wait for the picture.
     await this.iconFromVideo(file, t)
@@ -1143,7 +1392,7 @@ class Studio {
     this.settingsOpen = false
     this.editingId = id
     this.position = null
-    this.engine?.watch(id)
+    this.deck.out?.watch(id)
     // The base editor works on the running loop.
     if (id === BASE_ID) {
       this.syncAudible()
@@ -1154,25 +1403,25 @@ class Studio {
   }
 
   closeEditor() {
-    this.engine?.stopAudition()
-    this.engine?.watch(null)
+    this.deck.out?.stopAudition()
+    this.deck.out?.watch(null)
     this.editingId = null
     this.position = null
-    if (this.stopAfterEditor) this.stopTransport()
+    if (this.stopAfterEditor) this.stopDeck(this.deck)
     this.stopAfterEditor = false
     this.syncAudible()
   }
 
   setTrim(id: TrackId, trimStart: number, trimEnd: number) {
-    this.trim(this.scene, id, trimStart, trimEnd)
+    this.trim(this.deck, this.scene, id, trimStart, trimEnd)
   }
 
-  private trim(sc: Scene, id: TrackId, trimStart: number, trimEnd: number) {
+  private trim(deck: Deck, sc: Scene, id: TrackId, trimStart: number, trimEnd: number) {
     const t = sc.tracks.find((x) => x.id === id)
     if (!t?.sample) return
     t.sample.trimStart = trimStart
     t.sample.trimEnd = trimEnd
-    this.schedulePush(sc, id)
+    this.schedulePush(deck, sc, id)
   }
 
   /** Whether the trim points cut anything off the recording (what the Trim button works on). */
@@ -1203,7 +1452,7 @@ class Studio {
     s.raw = s.raw.slice(start, end)
     s.trimStart = 0
     s.trimEnd = s.raw.length
-    this.pushSample(this.scene, t)
+    this.pushSample(this.deck, this.scene, t)
     this.showNotice(`Trimmed ${t.name}`)
   }
 
@@ -1234,7 +1483,7 @@ class Studio {
       }
     }
     t.sample.fx.reverse = reverse
-    this.schedulePush(this.scene, id)
+    this.schedulePush(this.deck, this.scene, id)
   }
 
   setFx(id: TrackId, key: FxKnob, value: number) {
@@ -1242,8 +1491,8 @@ class Studio {
     if (!t?.sample) return
     t.sample.fx[key] = value
     // The envelope is played by the engine, so changing it needs no new render.
-    if (ENVELOPE_KEYS.includes(key)) this.pushEnvelope(this.scene, t)
-    else this.schedulePush(this.scene, id)
+    if (ENVELOPE_KEYS.includes(key)) this.pushEnvelope(this.deck, this.scene, t)
+    else this.schedulePush(this.deck, this.scene, id)
   }
 
   /** Change several envelope settings at once (a drag on the waveform moves two at a time). */
@@ -1251,13 +1500,13 @@ class Studio {
     const t = this.find(id)
     if (!t?.sample || id === BASE_ID) return
     Object.assign(t.sample.fx, patch)
-    this.pushEnvelope(this.scene, t)
+    this.pushEnvelope(this.deck, this.scene, t)
   }
 
   /** Send a track's envelope to the engine, in frames of its rendered sample. */
-  private pushEnvelope(sc: Scene, t: Track) {
+  private pushEnvelope(deck: Deck, sc: Scene, t: Track) {
     if (!t.sample || t.id === BASE_ID) return
-    this.engine?.setEnvelope(sc.id, t.id, envelopeOf(t.sample.fx, renderedLength(t.sample)))
+    deck.out?.setEnvelope(sc.id, t.id, envelopeOf(t.sample.fx, renderedLength(t.sample)))
   }
 
   /**
@@ -1270,12 +1519,12 @@ class Studio {
     // Not while recording: the loop would leak into the microphone, and a base tap would restart it.
     if (!this.engine || this.recordingId) return
     if (id === BASE_ID) {
-      this.engine.tapBase()
-      this.playing = true
+      this.deck.out?.tapBase()
+      this.deck.playing = true
     } else if (this.inputOn && this.playing) {
-      this.engine.trigger(id)
+      this.deck.out?.trigger(id)
     } else {
-      this.engine.audition(id)
+      this.deck.out?.audition(id)
     }
   }
 
@@ -1337,35 +1586,36 @@ class Studio {
   // --- Engine sync -------------------------------------------------------
 
   /** Coalesce rapid edits (slider drags) into one render per animation frame. */
-  private schedulePush(sc: Scene, id: TrackId) {
-    this.pendingPush.set(`${sc.id}/${id}`, [sc.id, id])
+  private schedulePush(deck: Deck, sc: Scene, id: TrackId) {
+    this.pendingPush.set(`${deck.id}/${sc.id}/${id}`, [deck.id, sc.id, id])
     if (this.pushFrame) return
     this.pushFrame = requestAnimationFrame(() => {
       this.pushFrame = 0
-      for (const [sceneId, trackId] of this.pendingPush.values()) {
-        const target = this.sceneById(sceneId)
+      for (const [deckId, sceneId, trackId] of this.pendingPush.values()) {
+        const owner = this.decks.find((d) => d.id === deckId)
+        const target = owner && sceneById(owner, sceneId)
         const t = target?.tracks.find((x) => x.id === trackId)
-        if (target && t) this.pushSample(target, t)
+        if (owner && target && t) this.pushSample(owner, target, t)
       }
       this.pendingPush.clear()
     })
   }
 
-  private pushSample(sc: Scene, t: Track) {
-    const engine = this.engine
-    if (!engine) return
+  private pushSample(deck: Deck, sc: Scene, t: Track) {
+    const out = deck.out
+    if (!out) return
     // Svelte does not proxy typed arrays, so reading the raw buffer here is cheap.
     const buffer = t.sample ? renderSample(t.sample) : null
     if (t.id === BASE_ID) {
-      engine.setBase(sc.id, buffer)
+      out.setBase(sc.id, buffer)
       // The loop moved inside the raw recording: re-place every track's hits.
       for (const other of sc.tracks) {
-        if (other.id !== BASE_ID) engine.setHits(sc.id, other.id, this.loopHits(sc, other))
+        if (other.id !== BASE_ID) out.setHits(sc.id, other.id, this.loopHits(sc, other))
       }
     } else {
-      engine.setSample(sc.id, t.id, buffer)
+      out.setSample(sc.id, t.id, buffer)
       // The length the envelope is measured against may have changed with the trim or pitch.
-      this.pushEnvelope(sc, t)
+      this.pushEnvelope(deck, sc, t)
     }
   }
 }
@@ -1379,6 +1629,47 @@ function recordingProblem(raw: Float32Array, sampleRate: number): string | null 
   let peak = 0
   for (const v of raw) peak = Math.max(peak, Math.abs(v))
   return peak < SILENCE_PEAK ? 'Recording is silent' : null
+}
+
+function sceneById(deck: Deck, id: SceneId): Scene | undefined {
+  return deck.scenes.find((s) => s.id === id)
+}
+
+/** Whether the scene a project is on has a loop to play. */
+export function hasBaseNow(deck: Deck): boolean {
+  return !!sceneById(deck, deck.sceneId)?.tracks[0].sample
+}
+
+/** Nothing has been recorded or loaded in any scene. */
+function isEmptyDeck(deck: Deck): boolean {
+  return deck.scenes.every((sc) => sc.tracks.every((t) => !t.sample))
+}
+
+/** A new project nobody has put anything in: another one can take its place without asking. */
+function isBlankDeck(deck: Deck): boolean {
+  return deck.name === null && deck.scenes.length === 1 && deck.scenes[0].tracks.length === 1 && isEmptyDeck(deck)
+}
+
+/** A project's name as shown, without the extension. */
+export function deckLabel(deck: Deck): string {
+  return deck.name?.replace(/\.(dumbox|drumbox)$/i, '') ?? 'UNTITLED'
+}
+
+function newDeck(id: string): Deck {
+  return {
+    id,
+    name: null,
+    scenes: [newScene(INITIAL_SCENE)],
+    sceneId: INITIAL_SCENE,
+    playing: false,
+    loopPosition: null,
+    flashes: {},
+    mute: false,
+    solo: false,
+    nextNumber: 1,
+    nextScene: 2,
+    out: null,
+  }
 }
 
 function newTrack(id: TrackId, name: string): Track {

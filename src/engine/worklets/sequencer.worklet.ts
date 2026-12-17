@@ -1,4 +1,5 @@
 // Runs on the audio thread. Plays the base loop and triggers track samples sample-accurately.
+// One instance plays one project; several run side by side on the MIX screen. Output 0 is the music, output 1 the click.
 // Owns the live hit lists while playing; reports changes back with 'hits' events.
 
 import {
@@ -22,9 +23,6 @@ const BEATS_PER_BAR = 4
 
 /** A second tap sooner than this restarts the loop instead of ending it. */
 const MIN_TAPPED_LOOP_SEC = 0.05
-
-/** Captured output is sent in pieces this long. */
-const CAPTURE_PIECE = 8192
 
 /** Notes of one track that can sound at once. */
 const MAX_VOICES = 8
@@ -92,9 +90,8 @@ class SequencerProcessor extends AudioWorkletProcessor {
   private loopWait = 0
   private loopReporting = false
   private metroOn = false
-  private capturing = false
-  private pieceBuf = new Float32Array(CAPTURE_PIECE)
-  private pieceFill = 0
+  /** The project was removed: let the node go. */
+  private disposed = false
   /** The own clock used while the loop is stopped: frames until the next click, the beat of the bar it is, and where the click being played has got to (-1: none). */
   private clickPos = -1
   private clickAccent = false
@@ -283,14 +280,8 @@ class SequencerProcessor extends AudioWorkletProcessor {
         this.reportWait = 0
         this.reporting = false
         break
-      case 'capture':
-        if (cmd.on) {
-          this.pieceFill = 0
-        } else if (this.capturing) {
-          this.sendPiece()
-          this.send({ type: 'captureEnd' })
-        }
-        this.capturing = cmd.on
+      case 'dispose':
+        this.disposed = true
         break
       case 'setLatency':
         this.latency = Math.max(0, Math.round(cmd.frames))
@@ -383,11 +374,15 @@ class SequencerProcessor extends AudioWorkletProcessor {
     }
 
     this.renderAudition(left, n)
-    if (this.capturing) this.capture(left, n)
-    this.renderMetronome(left, n, start, running)
+    // The click has an output of its own, so that it stays out of the mix (and of LIVE).
+    const click = outputs[1]?.[0]
+    if (click) {
+      click.fill(0)
+      this.renderMetronome(click, n, start, running)
+    }
 
     // Mono engine: copy to any further channels.
-    for (let c = 1; c < out.length; c++) out[c].set(left)
+    for (const output of outputs) for (let c = 1; c < output.length; c++) output[c].set(output[0])
 
     if (running) {
       this.playhead = (start + n) % len
@@ -395,22 +390,7 @@ class SequencerProcessor extends AudioWorkletProcessor {
     }
     this.reportPosition()
     this.reportLoop()
-    return true
-  }
-
-  /** Collect the output (the click comes after this, so it is left out) and send it on in pieces. */
-  private capture(out: Float32Array, n: number) {
-    for (let i = 0; i < n; i++) {
-      this.pieceBuf[this.pieceFill++] = out[i]
-      if (this.pieceFill === CAPTURE_PIECE) this.sendPiece()
-    }
-  }
-
-  private sendPiece() {
-    if (this.pieceFill === 0) return
-    const frames = this.pieceBuf.slice(0, this.pieceFill)
-    this.pieceFill = 0
-    this.port.postMessage({ type: 'captured', frames } satisfies EngineEvent, [frames.buffer])
+    return !this.disposed
   }
 
   /**

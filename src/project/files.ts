@@ -93,22 +93,32 @@ export const AUDIO_ACCEPT = 'audio/*,.wav,.mp3,.m4a,.aac,.ogg,.flac,.aif,.aiff,v
  * Ask for a file: a project file, or with `accept` another kind. Must be called straight from a click or key press.
  * Resolves to null if cancelled.
  */
-export function pickFile(accept?: string, capture?: 'environment' | 'user'): Promise<File | null> {
+export async function pickFile(accept?: string, capture?: 'environment' | 'user'): Promise<File | null> {
+  return (await ask(false, accept, capture))[0] ?? null
+}
+
+/** Ask for one or more project files. Must be called straight from a click or key press. Empty if cancelled. */
+export function pickFiles(): Promise<File[]> {
+  return ask(true)
+}
+
+function ask(multiple: boolean, accept?: string, capture?: 'environment' | 'user'): Promise<File[]> {
   return new Promise((resolve) => {
     const input = document.createElement('input')
     input.type = 'file'
+    input.multiple = multiple
     input.hidden = true
     // Phones grey out files whose extension they do not know, so do not filter there.
     if (accept) input.accept = accept
     else if (!isTouchDevice()) input.accept = '.dumbox,.drumbox'
     // A phone or tablet goes straight to the camera; a computer ignores this and shows the file dialog.
     if (capture) input.setAttribute('capture', capture)
-    const done = (file: File | null) => {
+    const done = (files: File[]) => {
       input.remove()
-      resolve(file)
+      resolve(files)
     }
-    input.addEventListener('change', () => done(input.files?.[0] ?? null))
-    input.addEventListener('cancel', () => done(null))
+    input.addEventListener('change', () => done([...(input.files ?? [])]))
+    input.addEventListener('cancel', () => done([]))
     // Some browsers (Safari) ignore click() on an input that is not in the page.
     document.body.append(input)
     input.click()
