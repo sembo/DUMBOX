@@ -108,9 +108,10 @@ function ask(multiple: boolean, accept?: string, capture?: 'environment' | 'user
     input.type = 'file'
     input.multiple = multiple
     input.hidden = true
-    // Phones grey out files whose extension they do not know, so do not filter there.
+    // A phone does not know the extension .dumbox, so a filter by it greys the files out; and with no filter at all, an iPhone
+    // was seen taking no taps in the picker. Any data file (a generic type) is chosen there instead.
     if (accept) input.accept = accept
-    else if (!isTouchDevice()) input.accept = '.dumbox,.drumbox'
+    else input.accept = isTouchDevice() ? 'application/octet-stream' : '.dumbox,.drumbox'
     // A phone or tablet goes straight to the camera; a computer ignores this and shows the file dialog.
     if (capture) input.setAttribute('capture', capture)
     const done = (files: File[]) => {
