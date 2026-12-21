@@ -1394,7 +1394,7 @@ class Studio {
   private loadInto(deck: Deck, name: string, project: Project) {
     const out = deck.out!
     this.stopDeck(deck)
-    // A new project starts at its own tempo, on its own.
+    // A new project starts at its own tempo, on its own (until it is made to follow the master, below).
     if (this.masterId === deck.id) this.releaseMaster()
     deck.synced = false
     deck.rate = 1
@@ -1427,6 +1427,11 @@ class Studio {
       this.pushAudible(deck, sc)
     }
     out.selectScene(deck.sceneId)
+    // With a master on the MIX screen, a project that is opened follows it from the start (S can switch it off).
+    if (this.masterId !== null && this.masterId !== deck.id && hasBaseNow(deck)) {
+      deck.synced = true
+      out.setSync('synced')
+    }
     deck.saved = fingerprint(deck)
   }
 
