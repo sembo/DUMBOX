@@ -296,7 +296,7 @@ Keys act on the selected track (the one last touched), except 0 – 9, which nam
 | S / M | Solo / Mute the selected track |
 | 0 – 9 | Mute on / off: 0 is the base, 1–9 are the first nine tracks above it, in the order they were added (more tracks have no key) |
 | E | Open / close the editor |
-| Esc | Input mode on / off (closes an open menu first) |
+| Esc | Go up from the project to the MIX screen (TOP), leaving the editor (closes an open menu first) |
 | Z X C V B N M … | Play notes, while the on-screen keyboard is open (see above) |
 | − / + | Octave of the on-screen keyboard down / up, while it is open |
 | Up / Down | Select the track above / below |

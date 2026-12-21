@@ -148,8 +148,8 @@ function actionFor(code: string, e: KeyboardEvent): Action | null {
       return () => studio.toggleMute(id)
     case 'KeyE':
       return () => (editing ? studio.closeEditor() : studio.openEditor(id))
-    case 'Escape':
-      return () => studio.toggleInput()
+    case 'Escape': // up to the MIX screen (TOP); INPUT is switched by its button only
+      return () => studio.showMix()
     default:
       return null
   }
@@ -179,7 +179,7 @@ export function keyDown(e: KeyboardEvent) {
     else if (e.code === 'Space' || e.code === 'Enter' || e.code === 'NumpadEnter') void camera.snap()
     return
   }
-  // An open menu takes Escape for itself (the key that usually switches INPUT); other keys carry on as usual.
+  // An open menu takes Escape for itself (the key that usually goes up to TOP); other keys carry on as usual.
   if (menu.shown && e.code === 'Escape') {
     e.preventDefault()
     menu.close()
