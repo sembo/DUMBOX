@@ -155,6 +155,8 @@ class Studio {
   masterId = $state<string | null>(null)
   /** A project file has been read, and the player is asked where it goes. */
   openChoice = $state.raw<{ name: string; project: Project } | null>(null)
+  /** A yes / no question on the screen. Not the browser's confirm(): on iOS that stops the audio until the next tap. */
+  question = $state.raw<{ message: string; yes: string; action: () => void } | null>(null)
   /** Input mode: hits are placed on the loop only while this is on. Off = practice. */
   inputOn = $state(false)
   recordingId = $state<TrackId | null>(null)
@@ -661,12 +663,18 @@ class Studio {
 
   /** Take a project off the MIX screen. */
   removeDeck(id: string) {
+    const deck = this.decks.find((d) => d.id === id)
+    if (!deck || this.recordingId) return
+    // Ask first if there is something to lose: there is no undo. A project as it was opened or saved is in its file.
+    const unsaved = !isEmptyDeck(deck) && fingerprint(deck) !== deck.saved
+    if (!unsaved) this.dropDeck(id)
+    else this.ask(`Remove ${deckLabel(deck)} from MIX? Anything not saved will be lost.`, 'REMOVE', () => this.dropDeck(id))
+  }
+
+  private dropDeck(id: string) {
     const index = this.decks.findIndex((d) => d.id === id)
     if (index < 0 || this.recordingId) return
     const deck = this.decks[index]
-    // Ask first if there is something to lose: there is no undo. A project as it was opened or saved is in its file.
-    const unsaved = !isEmptyDeck(deck) && fingerprint(deck) !== deck.saved
-    if (unsaved && !confirm(`Remove ${deckLabel(deck)} from MIX? Anything not saved will be lost.`)) return
     if (this.masterId === id) this.releaseMaster()
     deck.out?.dispose()
     this.decks.splice(index, 1)
@@ -674,6 +682,19 @@ class Studio {
     if (this.decks.length === 0) this.addDeck()
     if (this.deckId === id) this.deckId = this.decks[Math.min(index, this.decks.length - 1)].id
     this.syncHeard()
+    // Whatever else is playing carries on; if the system had stopped the audio meanwhile, start it again (this runs from a tap).
+    void this.engine?.wake()
+  }
+
+  /** Put a question on the screen; `action` runs if the player says yes. */
+  ask(message: string, yes: string, action: () => void) {
+    this.question = { message, yes, action }
+  }
+
+  answerQuestion(yes: boolean) {
+    const q = this.question
+    this.question = null
+    if (yes) q?.action()
   }
 
   // --- Tracks ------------------------------------------------------------
@@ -730,7 +751,13 @@ class Studio {
     if (index < 0 || this.scenes.length < 2 || this.recordingId) return
     // Ask first if there is something to lose: there is no undo.
     const used = this.scenes[index].tracks.some((t) => t.sample)
-    if (used && !confirm(`Delete scene ${index + 1}? Its recordings and hits will be lost.`)) return
+    if (!used) this.dropScene(id)
+    else this.ask(`Delete scene ${index + 1}? Its recordings and hits will be lost.`, 'DELETE', () => this.dropScene(id))
+  }
+
+  private dropScene(id: SceneId) {
+    const index = this.scenes.findIndex((s) => s.id === id)
+    if (index < 0 || this.scenes.length < 2 || this.recordingId) return
     // Leaving the scene being played: go to the one before it (the next one, if it was the first).
     if (id === this.sceneId) this.selectScene(this.scenes[index > 0 ? index - 1 : 1].id)
     this.deck.out?.removeScene(id)

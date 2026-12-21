@@ -156,6 +156,12 @@ function actionFor(code: string, e: KeyboardEvent): Action | null {
 }
 
 export function keyDown(e: KeyboardEvent) {
+  // A yes / no question is the only thing to answer while it is up: Escape says no.
+  if (studio.question) {
+    if (e.code === 'Escape') studio.answerQuestion(false)
+    if (e.metaKey || e.ctrlKey) e.preventDefault()
+    return
+  }
   // The "replace or add to MIX?" question is the only thing to answer while it is up.
   if (studio.openChoice) {
     if (e.code === 'Escape') studio.answerOpen(null)

@@ -6,6 +6,7 @@
   import { doubleTap } from './ui/doubleTap'
   import Backdrop from './ui/Backdrop.svelte'
   import CameraCapture from './ui/CameraCapture.svelte'
+  import Confirm from './ui/Confirm.svelte'
   import { clock } from './ui/format'
   import ContextMenu from './ui/ContextMenu.svelte'
   import Editor from './ui/Editor.svelte'
@@ -329,6 +330,7 @@
 {/if}
 
 <OpenChoice />
+<Confirm />
 <ContextMenu />
 <CameraCapture />
 
