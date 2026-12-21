@@ -4,6 +4,7 @@
   import { studio, type Track } from './app/studio.svelte'
   import { BASE_ID } from './engine/types'
   import { doubleTap } from './ui/doubleTap'
+  import Backdrop from './ui/Backdrop.svelte'
   import CameraCapture from './ui/CameraCapture.svelte'
   import { clock } from './ui/format'
   import ContextMenu from './ui/ContextMenu.svelte'
@@ -102,6 +103,7 @@
 
 {#if !studio.entered}
   <div class="start">
+    <Backdrop />
     <span class="logo">DUMBOX</span>
     <div class="choices">
       <button class="choice" disabled={studio.starting} onclick={() => studio.newProject()}>NEW PROJECT</button>
@@ -121,6 +123,7 @@
   </div>
 {:else}
   <main>
+    <Backdrop />
     <NavBar />
     {#if studio.view === 'mix'}
       <MixScreen />

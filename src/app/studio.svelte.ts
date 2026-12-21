@@ -2,6 +2,7 @@
 
 import { AudioEngine } from '../engine/AudioEngine'
 import type { EngineDeck } from '../engine/EngineDeck'
+import { backdrop } from './backdrop.svelte'
 import { camera } from './camera.svelte'
 import { listAudioDevices, onDevicesChanged, saveDevice, savedDevice, type AudioDevice, type AudioDevices } from '../engine/devices'
 import { pitchRatio, renderedLength, renderSample } from '../engine/dsp/effects'
@@ -349,9 +350,13 @@ class Studio {
     if (ev.type === 'fired') {
       setTimeout(() => {
         deck.flashes[ev.id] = (deck.flashes[ev.id] ?? 0) + 1
+        backdrop.beat('hit')
       }, delay)
     } else if (ev.type === 'loopStart') {
-      setTimeout(() => deck.loopStarts++, delay)
+      setTimeout(() => {
+        deck.loopStarts++
+        backdrop.beat('loop')
+      }, delay)
     } else if (ev.type === 'position') {
       setTimeout(() => {
         if (this.deckId === deckId && this.editingId === ev.id) this.position = ev.progress

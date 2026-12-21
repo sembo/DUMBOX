@@ -53,6 +53,8 @@
   /* The widest the screen gets. None: the layout uses the whole width of the window or screen (a phone held upright is narrow anyway,
      and the number of track circles in a row follows the width). Give it a size to limit the width again. */
   --max-width: none;
+  /* The noise picture tiled behind the app (1 = as it is; lower = fainter). */
+  --noise-opacity: 0.2;
 
   color-scheme: dark;
   font-family: -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif;
